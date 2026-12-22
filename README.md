@@ -1,9 +1,11 @@
 # Franca
 
-La pagina della chat di **Franca**, l'assistente di famiglia.
+L'app di **Franca**, l'assistente di famiglia.
 
-Qui dentro c'è **un file solo**: `index.html`, la pagina. Si genera da
-`chat/costruisci.mjs` nel progetto e non si modifica a mano.
+La pagina è `index.html`. Accanto ci sono i file che il telefono vuole separati:
+`sw.js` (gli avvisi e l'apertura senza linea), `versione.json`,
+`manifest.webmanifest` e `icone/`. Pagina, `sw.js` e `versione.json` si generano
+da `chat/costruisci.mjs` nel progetto e non si modificano a mano.
 
 Dentro **non c'è niente di segreto**: nessuna chiave, nessun indirizzo privato.
 Il segreto lo incolla l'utente nella pagina e resta nel suo telefono.
@@ -18,5 +20,5 @@ schermo.
 
 ## Come si aggiorna
 
-Si rigenera `index.html` nel progetto e si ricarica qui: chi ce l'ha sulla
-Home vede la versione nuova alla prossima apertura, senza reinstallare niente.
+Con `node chat/aggiorna-online.mjs` nel progetto: chi ce l'ha sulla Home vede la
+versione nuova alla prossima apertura, senza reinstallare niente.
