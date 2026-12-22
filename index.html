@@ -1678,19 +1678,39 @@ window.F = { stato: { token: "", inVolo: false, scambi: [] }, render: {}, azioni
   var LATO_LUNGO = 1600;
   var QUALITA = 0.8;
 
-  // --- l'indirizzo e' la pagina stessa ---------------------------------------
+  // --- dove sta il server -----------------------------------------------------
+  //
+  // La pagina NON e' servita dal server: Supabase si rifiuta di servire HTML
+  // (lo manda come testo semplice, apposta), quindi la pagina vive altrove e
+  // il server sta qui. Prima questo codice mandava le richieste a se stesso,
+  // che era giusto finche' la serviva il server: spostandola, la pagina si
+  // sarebbe aperta perfetta e nessun messaggio sarebbe arrivato, senza un
+  // errore da nessuna parte.
+  //
+  // Questo indirizzo NON e' un segreto: senza il token risponde «non sei
+  // autorizzato». Il segreto resta solo nel telefono di chi la usa.
+  var SERVER = "https://bomohwqeunebsilvghpk.supabase.co/functions/v1/assistente";
+
+  // --- l'indirizzo delle richieste -------------------------------------------
   // Niente indirizzi scritti a mano: la pagina arriva dal server, quindi il
   // server e' qui. Si ripulisce chat=1, che serve solo ad aprire la pagina.
   function indirizzo(aggiunte) {
-    var q = new URLSearchParams(location.search);
-    q.delete("chat");
+    // SOLO i parametri che mette questo codice. Prima copiava quelli
+    // dell'indirizzo della pagina, che aveva senso quando la pagina era
+    // servita dal server: adesso vorrebbe dire che chiunque, aggiungendo
+    // qualcosa al link, lo fa arrivare al server. Non ne serve nessuno.
+    var q = new URLSearchParams();
     if (aggiunte) {
       for (var k in aggiunte) {
         if (Object.prototype.hasOwnProperty.call(aggiunte, k)) q.set(k, aggiunte[k]);
       }
     }
     var coda = q.toString();
-    return location.pathname + (coda ? "?" + coda : "");
+    // Se un giorno la pagina tornasse sullo stesso dominio del server, il
+    // percorso relativo continua a funzionare senza toccare niente.
+    var qui = location.origin + location.pathname;
+    var base = qui.indexOf(new URL(SERVER).origin) === 0 ? location.pathname : SERVER;
+    return base + (coda ? "?" + coda : "");
   }
 
   function token() {
