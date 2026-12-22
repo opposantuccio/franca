@@ -1,0 +1,2084 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, maximum-scale=1">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="apple-mobile-web-app-title" content="Franca">
+<meta name="theme-color" content="#FAF8F5" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#141311" media="(prefers-color-scheme: dark)">
+<meta name="format-detection" content="telephone=no">
+<link rel="apple-touch-icon" href="data:image/svg+xml,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%20viewBox='0%200%20180%20180'%3E%3Crect%20width='180'%20height='180'%20rx='40'%20fill='%231F6F5C'/%3E%3Cg%20fill='%23FAF8F5'%3E%3Crect%20x='60'%20y='44'%20width='21'%20height='92'%20rx='4'/%3E%3Crect%20x='60'%20y='44'%20width='60'%20height='21'%20rx='4'/%3E%3Crect%20x='60'%20y='79'%20width='45'%20height='21'%20rx='4'/%3E%3C/g%3E%3C/svg%3E">
+<title>Franca</title>
+<style>
+/* Franca - direzione AURORA BOREALE.
+   Vetro scuro appena fumoso sopra un cielo notturno con le tende di luce.
+   La regola prima di tutte: SI DEVE LEGGERE. Lo sfondo si vede negli SPAZI,
+   mai sotto le parole: ogni bolla ha un suo fondo abbastanza opaco.
+   Contrasto MISURATO, non a occhio: ho letto i pixel dello shader su tutto il
+   giro di 30 secondi e ho preso il piu' chiaro che esce (rgb 71,130,165), poi
+   ci ho composto sopra il fondo delle bolle. Sul testo dei messaggi (#EAF2F6):
+   13,9:1 nelle bolle di Franca, 11,3:1 nelle sue, 6,1:1 sulle etichette tenui,
+   7,7:1 sul testo scuro dei tasti verde acqua. WCAG AA chiede 4,5:1. */
+
+:root {
+  /* la palette dell'aurora */
+  --fondo-1: #060B18;            /* blu notte profondo: mai nero puro */
+  --fondo-2: #0A1024;
+  --verde: #19B5A4;              /* nastro 1 - verde acqua */
+  --viola: #7B3FE4;              /* nastro 2 - viola elettrico */
+  --magenta: #E0409A;            /* nastro 3 - usato poco, solo sui bordi */
+  --inchiostro: #EAF2F6;
+  --tenue: #8FA3B5;
+
+  /* i nomi del contratto, mappati sull'aurora, cosi' niente si rompe */
+  --carta: var(--fondo-1);
+  --foglio: rgba(16, 24, 46, 0.90);     /* il vetro delle bolle di Franca */
+  --accento: var(--verde);
+  --accento-chiaro: rgba(13, 47, 48, 0.90);  /* verde acqua spento: le sue bolle */
+  --filo: rgba(234, 242, 246, 0.14);    /* il filo di bordo chiaro */
+  --filo-forte: rgba(234, 242, 246, 0.22);
+  --guaio: #FF8E7A;                     /* rosso che si legge sul blu notte */
+
+  /* il vetro della barra e della scrittura: quasi trasparente */
+  --vetro: rgba(8, 13, 28, 0.58);
+  --vetro-forte: rgba(8, 13, 28, 0.74);
+
+  /* la griglia: tutto multiplo di 4 */
+  --p1: 4px;
+  --p2: 8px;
+  --p3: 12px;
+  --p4: 16px;
+  --p5: 20px;
+  --p6: 24px;
+  --p8: 32px;
+
+  --angolo: 10px;
+  --angolo-bolla: 18px;
+  --angolo-becco: 6px;
+
+  --tocco: 44px;                 /* misura minima Apple */
+  --tempo: 150ms;
+  --curva: cubic-bezier(.2, .7, .3, 1);
+
+  --tipi: -apple-system, "SF Pro Text", system-ui, sans-serif;
+
+  /* qui e' sempre notte: l'aurora su fondo chiaro non esiste */
+  color-scheme: dark;
+}
+
+/* --- fondamenta ---------------------------------------------------------- */
+
+*, *::before, *::after { box-sizing: border-box; }
+
+html, body {
+  margin: 0;
+  padding: 0;
+  height: 100%;
+  overscroll-behavior: none;
+}
+
+/* il fondo sta su html: cosi' resta DIETRO alla tela (z-index -1) e non la copre.
+   E' anche cio' che si vede nel mezzo secondo prima che WebGL parta. */
+html {
+  background: linear-gradient(180deg, var(--fondo-2) 0%, var(--fondo-1) 100%);
+  background-attachment: fixed;
+}
+
+body {
+  font-family: var(--tipi);
+  font-size: 17px;
+  line-height: 1.45;
+  color: var(--inchiostro);
+  background: transparent;       /* l'aurora passa di qui */
+  -webkit-text-size-adjust: 100%;
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+  -webkit-tap-highlight-color: transparent;
+}
+
+/* la tela dell'aurora: dietro a tutto, non si tocca e non prende i tocchi */
+#sfondo {
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  width: 100%;
+  height: 100%;
+  display: block;
+  pointer-events: none;
+}
+
+::selection { background: rgba(25, 181, 164, 0.35); color: var(--inchiostro); }
+
+.nascosto { display: none !important; }
+
+/* --- il ripiego: WebGL non e' partito ------------------------------------- */
+/* niente buco nero: un cielo fermo ma bello, con gli stessi colori */
+
+html.senza-webgl {
+  background:
+    /* la tenda stretta in alto, come quella fine dello shader */
+    radial-gradient(70% 26% at 70% 12%, rgba(224, 64, 154, 0.20) 0%, rgba(224, 64, 154, 0) 70%),
+    /* il viola elettrico, piu' in alto e a destra */
+    radial-gradient(118% 44% at 74% 26%, rgba(123, 63, 228, 0.52) 0%, rgba(123, 63, 228, 0) 72%),
+    /* il verde acqua, il nastro grosso */
+    radial-gradient(126% 48% at 22% 40%, rgba(25, 181, 164, 0.44) 0%, rgba(25, 181, 164, 0) 74%),
+    /* il filo verde all'orizzonte */
+    radial-gradient(120% 22% at 50% 100%, rgba(25, 181, 164, 0.14) 0%, rgba(25, 181, 164, 0) 76%),
+    linear-gradient(180deg, #0A1024 0%, #070D1C 58%, #060B18 100%);
+  background-attachment: fixed;
+}
+
+html.senza-webgl #sfondo { display: none; }
+
+/* --- colonna ------------------------------------------------------------- */
+
+#app {
+  display: flex;
+  flex-direction: column;
+  height: 100dvh;
+  min-height: 100dvh;
+  width: 100%;
+  max-width: 760px;
+  margin: 0 auto;
+  overflow: hidden;
+  background: transparent;       /* l'aurora si vede negli spazi */
+}
+
+/* --- barra in alto ------------------------------------------------------- */
+/* quasi trasparente con un velo sfocato: l'aurora ci passa dietro */
+
+#barra {
+  flex: 0 0 auto;
+  padding: calc(env(safe-area-inset-top) + var(--p3)) var(--p5) var(--p3);
+  background: var(--vetro);
+  -webkit-backdrop-filter: blur(18px) saturate(140%);
+  backdrop-filter: blur(18px) saturate(140%);
+  border-bottom: 1px solid var(--filo);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  position: relative;
+  z-index: 3;
+}
+
+/* il nome */
+#barra > :first-child,
+#barra .nome {
+  font-size: 20px;
+  font-weight: 650;
+  letter-spacing: -0.015em;
+  line-height: 1.2;
+  margin: 0;
+  color: var(--inchiostro);
+}
+
+/* il locale: maiuscoletto distanziato. 14px e' il minimo, e non scendiamo */
+#barra > :last-child:not(:first-child),
+#barra .locale {
+  font-size: 14px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--tenue);
+  margin: 0;
+}
+
+/* --- la conversazione ---------------------------------------------------- */
+
+#conversazione {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior-y: contain;
+  padding: var(--p6) var(--p5) var(--p8);
+  display: flex;
+  flex-direction: column;
+  gap: var(--p5);
+  background: transparent;
+  scrollbar-width: thin;
+  scrollbar-color: var(--filo-forte) transparent;
+}
+
+#conversazione::-webkit-scrollbar { width: 8px; }
+#conversazione::-webkit-scrollbar-thumb {
+  background: var(--filo-forte);
+  border-radius: 99px;
+}
+
+/* --- le bolle ------------------------------------------------------------ */
+
+.bolla {
+  max-width: 84%;
+  padding: var(--p3) var(--p4);
+  font-size: 18px;
+  line-height: 1.5;
+  border-radius: var(--angolo-bolla);
+  animation: sale var(--tempo) var(--curva) both;
+  word-break: break-word;
+  overflow-wrap: anywhere;
+  /* lo sfocato dietro il vetro: il testo non balla mai sopra l'aurora */
+  -webkit-backdrop-filter: blur(14px);
+  backdrop-filter: blur(14px);
+}
+
+@keyframes sale {
+  from { opacity: 0; transform: translateY(6px); }
+  to   { opacity: 1; transform: none; }
+}
+
+/* le sue: a destra, verde acqua spento, becco in basso a destra.
+   Contrasto del testo (#EAF2F6) nel caso peggiore: 11,3:1 */
+.bolla.lui {
+  align-self: flex-end;
+  background: var(--accento-chiaro);
+  color: var(--inchiostro);
+  border: 1px solid rgba(25, 181, 164, 0.32);
+  border-bottom-right-radius: var(--angolo-becco);
+}
+
+/* quelle di Franca: a sinistra, blu-notte traslucido, un filo di bordo chiaro.
+   Contrasto del testo (#EAF2F6) nel caso peggiore: 13,9:1 */
+.bolla.lei {
+  align-self: flex-start;
+  background: var(--foglio);
+  color: var(--inchiostro);
+  border: 1px solid var(--filo);
+  border-bottom-left-radius: var(--angolo-becco);
+}
+
+/* i guai: stessa posizione di Franca, ma si vedono subito */
+.bolla.guaio {
+  align-self: flex-start;
+  background: rgba(40, 18, 20, 0.92);
+  border: 1px solid rgba(255, 142, 122, 0.55);
+  border-left-width: 3px;
+  border-bottom-left-radius: var(--angolo-becco);
+  color: var(--guaio);
+  font-weight: 500;
+}
+
+/* il testo dentro */
+.bolla p { margin: 0; }
+.bolla p + p { margin-top: var(--p3); }
+.bolla strong { font-weight: 680; color: #FFFFFF; }
+
+.bolla ul {
+  margin: var(--p3) 0 0;
+  padding: 0;
+  list-style: none;
+}
+.bolla ul:first-child { margin-top: 0; }
+
+.bolla li {
+  position: relative;
+  padding-left: var(--p4);
+  margin-top: var(--p2);
+}
+.bolla li:first-child { margin-top: 0; }
+
+/* trattino verde acqua al posto del pallino */
+.bolla li::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 0.72em;
+  width: 8px;
+  height: 2px;
+  background: var(--verde);
+}
+
+/* --- sta pensando -------------------------------------------------------- */
+
+.pensa {
+  align-self: flex-start;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: var(--p4);
+  background: var(--foglio);
+  border: 1px solid var(--filo);
+  border-radius: var(--angolo-bolla);
+  border-bottom-left-radius: var(--angolo-becco);
+  -webkit-backdrop-filter: blur(14px);
+  backdrop-filter: blur(14px);
+}
+
+.pensa span,
+.pensa i {
+  display: block;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--verde);
+  opacity: 0.35;
+  animation: respiro 1400ms var(--curva) infinite;
+}
+.pensa span:nth-child(2), .pensa i:nth-child(2) { animation-delay: 200ms; }
+.pensa span:nth-child(3), .pensa i:nth-child(3) { animation-delay: 400ms; }
+
+@keyframes respiro {
+  0%, 100% { opacity: 0.25; }
+  50%      { opacity: 0.95; }
+}
+
+/* --- il riquadro dell'azione --------------------------------------------- */
+
+.azione {
+  align-self: flex-start;
+  max-width: 84%;
+  width: 100%;
+  margin-top: calc(var(--p5) * -1 + var(--p2));
+  padding: var(--p4);
+  background: var(--foglio);
+  border: 1px solid var(--filo);
+  border-left: 3px solid var(--verde);
+  border-radius: var(--angolo);
+  display: flex;
+  flex-direction: column;
+  gap: var(--p3);
+  animation: sale var(--tempo) var(--curva) both;
+  -webkit-backdrop-filter: blur(14px);
+  backdrop-filter: blur(14px);
+}
+
+/* la riga che spiega perche': piccola e tenue, ma mai sotto 14px */
+.azione .perche {
+  font-size: 14px;
+  font-weight: 600;
+  letter-spacing: 0.07em;
+  text-transform: uppercase;
+  color: var(--tenue);
+  line-height: 1.35;
+}
+
+/* il testo lungo da rileggere prima di copiarlo: NON e' un'etichetta.
+   Senza questa regola eredita .perche e viene fuori tutto maiuscolo. */
+.azione .anteprima {
+  font-size: 16px;
+  font-weight: 400;
+  letter-spacing: 0;
+  text-transform: none;
+  line-height: 1.5;
+  color: var(--inchiostro);
+  padding: var(--p3);
+  border-left: 2px solid var(--verde);
+  background: rgba(25, 181, 164, 0.10);
+  border-radius: 0 var(--angolo) var(--angolo) 0;
+}
+
+/* le azioni che da web non si fanno: riga tenue, nessun invito a toccare */
+.azione .solo-col-tasto {
+  padding: var(--p3) var(--p4);
+  font-size: 15px;
+  line-height: 1.4;
+  color: var(--tenue);
+  background: rgba(234, 242, 246, 0.07);
+  border-radius: var(--angolo);
+}
+
+/* i tasti: pieni, verde acqua, testo scuro sopra. Contrasto 7,7:1 */
+.azione a,
+.azione button {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--p3);
+  min-height: var(--tocco);
+  padding: var(--p3) var(--p4);
+  font-family: inherit;
+  font-size: 17px;
+  font-weight: 650;
+  letter-spacing: -0.01em;
+  text-align: left;
+  text-decoration: none;
+  color: var(--fondo-1);
+  background: var(--verde);
+  border: 1px solid var(--verde);
+  border-radius: var(--angolo);
+  cursor: pointer;
+  appearance: none;
+  -webkit-appearance: none;
+  transition: opacity var(--tempo) var(--curva);
+}
+
+/* dal secondo tasto in giu': stessa forma, ma in secondo piano */
+.azione a ~ a,
+.azione a ~ button,
+.azione button ~ a,
+.azione button ~ button {
+  color: var(--verde);
+  background: rgba(25, 181, 164, 0.12);
+  border-color: rgba(25, 181, 164, 0.45);
+}
+
+.azione a:active,
+.azione button:active { opacity: 0.72; }
+
+.azione button[disabled] {
+  opacity: 0.55;
+  cursor: default;
+}
+
+/* --- la barra di scrittura ----------------------------------------------- */
+
+#scrittura {
+  flex: 0 0 auto;
+  position: sticky;
+  bottom: 0;
+  z-index: 4;
+  display: grid;
+  grid-template-columns: var(--tocco) 1fr var(--tocco);
+  align-items: end;
+  gap: var(--p2);
+  padding: var(--p3) var(--p4) calc(env(safe-area-inset-bottom) + var(--p3));
+  background: var(--vetro-forte);
+  -webkit-backdrop-filter: blur(20px) saturate(140%);
+  backdrop-filter: blur(20px) saturate(140%);
+  border-top: 1px solid var(--filo);
+}
+
+#anteprima {
+  grid-column: 1 / -1;
+  position: relative;
+  justify-self: start;
+  margin-bottom: var(--p1);
+}
+
+#anteprima img {
+  display: block;
+  width: 72px;
+  height: 72px;
+  object-fit: cover;
+  border: 1px solid var(--filo-forte);
+  border-radius: var(--angolo);
+}
+
+/* la x per togliere la foto: tonda, piccola, ma con area di tocco vera */
+#anteprima button {
+  position: absolute;
+  top: -8px;
+  right: -8px;
+  width: 28px;
+  height: 28px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-family: inherit;
+  font-size: 16px;
+  line-height: 1;
+  color: var(--fondo-1);
+  background: var(--inchiostro);
+  border: 2px solid var(--fondo-1);
+  border-radius: 50%;
+  cursor: pointer;
+  appearance: none;
+  -webkit-appearance: none;
+}
+
+#testo {
+  width: 100%;
+  min-height: var(--tocco);
+  max-height: 148px;          /* cinque righe, poi scorre */
+  padding: 10px var(--p3);
+  font-family: inherit;
+  font-size: 17px;
+  line-height: 1.45;
+  color: var(--inchiostro);
+  background: rgba(16, 24, 46, 0.88);
+  border: 1px solid var(--filo-forte);
+  border-radius: var(--angolo);
+  resize: none;
+  overflow-y: auto;
+  appearance: none;
+  -webkit-appearance: none;
+  caret-color: var(--verde);
+}
+
+#testo::placeholder { color: var(--tenue); opacity: 1; }
+
+#testo:focus {
+  outline: none;
+  border-color: var(--verde);
+  box-shadow: inset 0 0 0 1px var(--verde);
+}
+
+#foto,
+#manda {
+  width: var(--tocco);
+  height: var(--tocco);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  font-family: inherit;
+  font-size: 17px;
+  font-weight: 650;
+  line-height: 1;
+  border-radius: var(--angolo);
+  cursor: pointer;
+  appearance: none;
+  -webkit-appearance: none;
+  transition: opacity var(--tempo) var(--curva);
+}
+
+#foto {
+  color: var(--inchiostro);
+  background: rgba(234, 242, 246, 0.08);
+  border: 1px solid var(--filo-forte);
+}
+
+#manda {
+  color: var(--fondo-1);
+  background: var(--verde);
+  border: 1px solid var(--verde);
+}
+
+#foto:active, #manda:active { opacity: 0.72; }
+
+#foto[disabled], #manda[disabled] {
+  opacity: 0.4;
+  cursor: default;
+}
+
+#foto svg, #manda svg {
+  width: 22px;
+  height: 22px;
+  display: block;
+  /* Le icone sono DISEGNATE, non piene: hanno fill="none" e stroke nel
+     loro tag. Un «fill: currentColor» qui le riempie di colore pieno e la
+     fotocamera diventa un blocco bianco — succede in silenzio, si vede
+     solo guardando. */
+  fill: none;
+  stroke: currentColor;
+}
+
+/* --- l'ingresso (il segreto, la prima volta) ------------------------------ */
+
+#ingresso {
+  position: fixed;
+  inset: 0;
+  z-index: 10;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: var(--p4);
+  padding: var(--p8) var(--p6) calc(env(safe-area-inset-bottom) + var(--p8));
+  padding-top: calc(env(safe-area-inset-top) + var(--p8));
+  /* Velo leggero: e' la PRIMA schermata che vede, e con 0.80 l'aurora
+     spariva. Il testo non sta qui sopra ma sulla lastra, quindi si puo'
+     alleggerire senza perdere il contrasto. */
+  background: rgba(6, 11, 24, 0.42);
+  -webkit-backdrop-filter: blur(10px) saturate(125%);
+  backdrop-filter: blur(10px) saturate(125%);
+}
+
+#ingresso > * { width: 100%; max-width: 420px; margin-inline: auto; }
+
+#ingresso h1,
+#ingresso h2 {
+  margin: 0;
+  font-size: 28px;
+  font-weight: 680;
+  letter-spacing: -0.02em;
+  line-height: 1.15;
+  color: var(--inchiostro);
+}
+
+#ingresso p {
+  margin: 0;
+  font-size: 16px;
+  line-height: 1.5;
+  color: var(--tenue);
+}
+
+#ingresso input {
+  min-height: var(--tocco);
+  padding: var(--p3) var(--p4);
+  font-family: inherit;
+  font-size: 17px;
+  color: var(--inchiostro);
+  background: rgba(16, 24, 46, 0.90);
+  border: 1px solid var(--filo-forte);
+  border-radius: var(--angolo);
+  appearance: none;
+  -webkit-appearance: none;
+  caret-color: var(--verde);
+  margin-top: var(--p2);
+}
+
+#ingresso input:focus {
+  outline: none;
+  border-color: var(--verde);
+  box-shadow: inset 0 0 0 1px var(--verde);
+}
+
+#ingresso button {
+  min-height: var(--tocco);
+  padding: var(--p3) var(--p5);
+  font-family: inherit;
+  font-size: 17px;
+  font-weight: 650;
+  color: var(--fondo-1);
+  background: var(--verde);
+  border: 1px solid var(--verde);
+  border-radius: var(--angolo);
+  cursor: pointer;
+  appearance: none;
+  -webkit-appearance: none;
+}
+
+#ingresso button:active { opacity: 0.72; }
+
+/* un eventuale avviso di segreto sbagliato */
+#ingresso .guaio,
+#ingresso [data-guaio] {
+  color: var(--guaio);
+  font-size: 15px;
+}
+
+/* --- tastiera e movimento ------------------------------------------------- */
+
+:focus-visible {
+  outline: 2px solid var(--verde);
+  outline-offset: 2px;
+  border-radius: var(--angolo);
+}
+
+:focus:not(:focus-visible) { outline: none; }
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 1ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 1ms !important;
+    scroll-behavior: auto !important;
+  }
+  /* lo sfondo resta (fermo su un fotogramma: ci pensa sfondo-aurora.js),
+     le animazioni dei messaggi si spengono */
+  .pensa span, .pensa i { opacity: 0.70; }
+}
+
+/* schermi stretti: meno margini laterali, il testo resta grande */
+@media (max-width: 380px) {
+  #conversazione { padding-left: var(--p4); padding-right: var(--p4); }
+  #barra { padding-left: var(--p4); padding-right: var(--p4); }
+  .bolla, .azione { max-width: 92%; }
+}
+
+/* dove lo sfocato non c'e' (vecchi Safari, risparmio energetico): si chiude il
+   vetro, perche' leggere viene prima di ogni effetto */
+@supports not ((-webkit-backdrop-filter: blur(1px)) or (backdrop-filter: blur(1px))) {
+  #barra     { background: rgba(8, 13, 28, 0.92); }
+  #scrittura { background: rgba(8, 13, 28, 0.94); }
+  #ingresso  { background: rgba(6, 11, 24, 0.97); }
+  .bolla.lei, .pensa, .azione { background: rgba(16, 24, 46, 0.96); }
+  .bolla.lui { background: rgba(13, 47, 48, 0.96); }
+}
+
+/* La lastra dell'ingresso: il testo sta QUI sopra, non sul velo, cosi' il
+   contrasto non dipende da cosa fa l'aurora in quel momento. */
+#ingresso .scatola {
+  display: flex;
+  flex-direction: column;
+  gap: var(--p4);
+  padding: var(--p6);
+  border-radius: 20px;
+  background: rgba(10, 17, 36, 0.88);
+  border: 1px solid rgba(140, 190, 215, 0.16);
+  box-shadow: 0 20px 50px rgba(0, 0, 0, 0.45);
+}
+#ingresso .scatola .spiega { font-size: 16px; line-height: 1.5; color: var(--tenue); margin: 0; }
+#ingresso .scatola .nome { margin: 0 0 var(--p1) 0; font-size: 30px; font-weight: 680; letter-spacing: -0.02em; color: var(--inchiostro); }
+#ingresso .scatola .spiega.guaio { color: #FF9AA6; }
+
+</style>
+<script>
+// Lo spazio comune: lo creo QUI, prima di ogni altro pezzo, perche' render,
+// azioni e invio ci si attaccano appena vengono caricati.
+window.F = { stato: { token: "", inVolo: false, scambi: [] }, render: {}, azioni: {}, invio: {} };
+</script>
+</head>
+<body>
+
+<div id="app">
+
+  <header id="barra">
+    <h1 class="nome">Franca</h1>
+    <p class="luogo">Zona Franca &middot; Galatina</p>
+  </header>
+
+  <main id="conversazione" aria-live="polite" aria-label="Conversazione"></main>
+
+  <div id="anteprima" hidden style="display:none"></div>
+
+  <form id="scrittura" autocomplete="off">
+    <label id="foto" for="scatta" aria-label="Allega una foto">
+      <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">
+        <path d="M3 8.5A1.5 1.5 0 0 1 4.5 7h2.2l1.2-2h7.2l1.2 2h2.2A1.5 1.5 0 0 1 20 8.5v9A1.5 1.5 0 0 1 18.5 19h-14A1.5 1.5 0 0 1 3 17.5z"/>
+        <circle cx="11.5" cy="12.8" r="3.4"/>
+      </svg>
+      <input type="file" id="scatta" accept="image/*" capture="environment" hidden>
+    </label>
+    <textarea id="testo" rows="1" placeholder="Scrivi a Franca" enterkeyhint="send" aria-label="Messaggio"></textarea>
+    <button type="submit" id="manda" aria-label="Manda">
+      <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">
+        <path d="M12 19V5"/><path d="M6 11l6-6 6 6"/>
+      </svg>
+    </button>
+  </form>
+
+</div>
+
+<div id="ingresso" hidden style="display:none">
+  <form class="scatola" autocomplete="off">
+    <h2 class="nome">Franca</h2>
+    <p class="spiega">Per entrare serve il segreto: te lo dà tuo figlio.</p>
+    <p class="spiega">Lo scrivi una volta sola, poi resta su questo telefono.</p>
+    <input type="password" id="segreto" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="Il segreto" aria-label="Il segreto">
+    <button type="submit" id="entra">Entra</button>
+    <p class="spiega guaio" id="ingressoGuaio" hidden style="display:none"></p>
+  </form>
+</div>
+
+<script>
+/* Franca - sfondo AURORA BOREALE.
+   Tende di luce che scorrono su un cielo notturno profondo.
+   Un triangolo a tutto schermo e un solo fragment shader: niente librerie,
+   WebGL1 a mano (con ripiego su WebGL2 se il primo non parte).
+
+   Regole che questo file rispetta:
+   - il ciclo e' ESATTAMENTE periodico: 30 secondi, poi ricomincia senza stacco
+     (il tempo entra solo come giro su un cerchio, quindi torna al punto di prima);
+   - si ferma quando la pagina non si vede (document.hidden, visibilitychange,
+     IntersectionObserver), cosi' non scalda il telefono;
+   - risoluzione limitata: devicePixelRatio max 2, max 1.5 sugli schermi piccoli;
+   - prefers-reduced-motion: disegna UN fotogramma bello e si ferma li';
+   - se qualcosa va storto mette html.senza-webgl e lascia fare al CSS. */
+
+(function () {
+  "use strict";
+
+  var F = (window.F = window.F || {});
+
+  /* quanto dura un giro completo, in secondi */
+  var DURATA = 30;
+
+  /* --- gli shader -------------------------------------------------------- */
+
+  /* un solo triangolo che copre tutto lo schermo: tre vertici, zero sprechi */
+  var VERTICE = [
+    "attribute vec2 aPos;",
+    "void main() { gl_Position = vec4(aPos, 0.0, 1.0); }"
+  ].join("\n");
+
+  var FRAMMENTO = [
+    "#ifdef GL_FRAGMENT_PRECISION_HIGH",
+    "precision highp float;",
+    "#else",
+    "precision mediump float;",
+    "#endif",
+
+    "uniform vec2 uRes;",
+    "uniform float uT;",        /* 0..1: la posizione dentro il giro */
+
+    /* --- simplex noise 2D, scritto a mano: nessuna libreria --- */
+    "vec3 mod289(vec3 x) { return x - floor(x * (1.0 / 289.0)) * 289.0; }",
+    "vec2 mod289(vec2 x) { return x - floor(x * (1.0 / 289.0)) * 289.0; }",
+    "vec3 permuta(vec3 x) { return mod289(((x * 34.0) + 1.0) * x); }",
+    "float rumore(vec2 v) {",
+    "  const vec4 C = vec4(0.211324865405187, 0.366025403784439,",
+    "                      -0.577350269189626, 0.024390243902439);",
+    "  vec2 i  = floor(v + dot(v, C.yy));",
+    "  vec2 x0 = v - i + dot(i, C.xx);",
+    "  vec2 i1 = (x0.x > x0.y) ? vec2(1.0, 0.0) : vec2(0.0, 1.0);",
+    "  vec4 x12 = x0.xyxy + C.xxzz;",
+    "  x12.xy -= i1;",
+    "  i = mod289(i);",
+    "  vec3 p = permuta(permuta(i.y + vec3(0.0, i1.y, 1.0))",
+    "                   + i.x + vec3(0.0, i1.x, 1.0));",
+    "  vec3 m = max(0.5 - vec3(dot(x0, x0), dot(x12.xy, x12.xy),",
+    "                          dot(x12.zw, x12.zw)), 0.0);",
+    "  m = m * m; m = m * m;",
+    "  vec3 x = 2.0 * fract(p * C.www) - 1.0;",
+    "  vec3 h = abs(x) - 0.5;",
+    "  vec3 ox = floor(x + 0.5);",
+    "  vec3 a0 = x - ox;",
+    "  m *= 1.79284291400159 - 0.85373472095314 * (a0 * a0 + h * h);",
+    "  vec3 g;",
+    "  g.x  = a0.x * x0.x + h.x * x0.y;",
+    "  g.yz = a0.yz * x12.xz + h.yz * x12.yw;",
+    "  return 130.0 * dot(m, g);",
+    "}",
+
+    /* quattro ottave: la forma grande piu' il dettaglio fine */
+    "float strati(vec2 p) {",
+    "  float s = 0.0;",
+    "  float a = 0.5;",
+    "  for (int k = 0; k < 4; k++) {",
+    "    s += a * rumore(p);",
+    "    p *= 2.02;",
+    "    a *= 0.5;",
+    "  }",
+    "  return s;",
+    "}",
+
+    /* una tenda: striature verticali che ondeggiano dentro una fascia */
+    "float tenda(vec2 p, vec2 giro, float passo, float centro,",
+    "            float spessore, float seme, float durezza) {",
+    "  float onda = strati(vec2(p.x * 0.75 + seme, 0.0) + giro * 0.60);",
+    "  float x = p.x + onda * 0.30;",
+    "  float y = p.y - onda * 0.10;",
+    "  float st = abs(sin((x * passo + seme) * 1.5707963));",
+    "  st = pow(st, durezza);",   /* alta = striature nette, bassa = velo */
+    "  float grana = strati(vec2(x * 1.6 + seme * 3.0, y * 0.8) + giro);",
+    "  grana = 0.5 + 0.5 * grana;",
+    "  float d = (y - centro) / spessore;",
+    "  float corpo = exp(-d * d);",
+    "  return corpo * mix(0.18, 1.0, st) * (0.30 + 0.95 * grana);",
+    "}",
+
+    /* grano finissimo per il dither: toglie le strisce dal cielo scuro */
+    "float grano(vec2 c) {",
+    "  return fract(sin(dot(c, vec2(12.9898, 78.233))) * 43758.5453);",
+    "}",
+
+    "void main() {",
+    "  vec2 uv = gl_FragCoord.xy / uRes;",
+    "  vec2 p = vec2((uv.x - 0.5) * 2.0, uv.y);",
+
+    /* il tempo entra SOLO come giro su un cerchio: a giro finito si torna
+       esattamente al punto di partenza, quindi il ciclo e' perfetto */
+    "  float a = 6.2831853 * uT;",
+    "  vec2 g1 = vec2(cos(a),             sin(a))             * 0.90;",
+    "  vec2 g2 = vec2(cos(a * 2.0 + 1.7), sin(a * 2.0 + 1.7)) * 0.55;",
+    "  vec2 g3 = vec2(cos(a * 3.0 + 3.1), sin(a * 3.0 + 3.1)) * 0.38;",
+
+    /* i colori della palette, gia' in forma 0..1 */
+    "  vec3 cBasso   = vec3(0.0235, 0.0431, 0.0941);",  /* #060B18 */
+    "  vec3 cAlto    = vec3(0.0392, 0.0627, 0.1412);",  /* #0A1024 */
+    "  vec3 cVerde   = vec3(0.098,  0.710,  0.643);",   /* #19B5A4 */
+    "  vec3 cViola   = vec3(0.482,  0.247,  0.894);",   /* #7B3FE4 */
+    "  vec3 cMagenta = vec3(0.878,  0.251,  0.604);",   /* #E0409A */
+
+    "  vec3 col = mix(cBasso, cAlto, smoothstep(0.0, 0.95, uv.y));",
+    "  col += cViola * 0.05 * smoothstep(0.35, 1.0, uv.y);",
+    /* un filo di verde all'orizzonte, in basso: il buio non e' mai piatto */
+    "  col += cVerde * 0.035 * smoothstep(0.30, 0.0, uv.y);",
+
+    /* tre tende: una netta, una larga e morbida dietro, una fine in alto */
+    "  float t1 = tenda(p, g1,  9.0, 0.72, 0.30, 0.0, 3.4);",
+    "  float t2 = tenda(p, g2,  6.0, 0.52, 0.30, 4.3, 1.5);",
+    "  float t3 = tenda(p, g3, 14.0, 0.86, 0.20, 9.1, 4.2);",
+
+    /* verde acqua in basso, viola elettrico in alto */
+    "  vec3 n1 = mix(cVerde,        cViola, smoothstep(0.45, 1.00, uv.y));",
+    "  vec3 n2 = mix(cVerde * 0.85, cViola, smoothstep(0.30, 0.95, uv.y));",
+    "  col += n1 * t1 * 0.55;",
+    "  col += n2 * t2 * 0.38;",
+    "  col += mix(cViola, cMagenta, 0.55) * t3 * 0.20;",
+
+    /* il magenta si vede POCO: solo sul filo dove il nastro e' piu' denso */
+    "  float filo = clamp(t1 + t2, 0.0, 1.0);",
+    "  col += cMagenta * pow(filo, 6.0) * 0.10;",
+
+    /* gli angoli scendono: lo sguardo resta al centro, dove c'e' da leggere */
+    "  float vig = smoothstep(1.25, 0.25,",
+    "      length(vec2((uv.x - 0.5) * 1.1, (uv.y - 0.55) * 0.95)));",
+    "  col *= mix(0.72, 1.0, vig);",
+
+    /* compressione dolce: niente bianchi bruciati dietro al testo */
+    "  col = col / (1.0 + col * 0.35);",
+
+    /* dither a 1/255: e' questo che toglie il banding */
+    "  col += (grano(gl_FragCoord.xy + fract(uT) * 113.0) - 0.5) * (1.0 / 255.0);",
+
+    "  gl_FragColor = vec4(col, 1.0);",
+    "}"
+  ].join("\n");
+
+  /* --- lo stato ----------------------------------------------------------- */
+
+  var tela = null;
+  var gl = null;
+  var prog = null;
+  var locRes = null;
+  var locT = null;
+  var richiesta = 0;
+  var partito = 0;         /* millisecondi del primo fotogramma */
+  var viva = false;        /* il ciclo sta girando? */
+  var visibile = true;     /* la tela e' sullo schermo? */
+  var acceso = false;      /* avvia() e' stato chiamato e non ferma()? */
+  var ridotto = false;     /* prefers-reduced-motion */
+  var larg = 0, alt = 0;
+
+  function fuoriUso(perche) {
+    try {
+      document.documentElement.classList.add("senza-webgl");
+      if (tela && tela.parentNode) { tela.parentNode.removeChild(tela); }
+    } catch (e) { /* niente: il CSS fa gia' il suo */ }
+    tela = null;
+    gl = null;
+    viva = false;
+    if (richiesta) { cancelAnimationFrame(richiesta); richiesta = 0; }
+    return perche;
+  }
+
+  /* quanti pixel veri per pixel CSS: mai oltre 2, e 1.5 sui telefoni */
+  function densita() {
+    var d = window.devicePixelRatio || 1;
+    var piccolo = Math.min(window.innerWidth, window.innerHeight) <= 480;
+    return Math.min(d, piccolo ? 1.5 : 2);
+  }
+
+  function misura() {
+    if (!tela || !gl) { return; }
+    var d = densita();
+    var w = Math.max(1, Math.round(window.innerWidth * d));
+    var h = Math.max(1, Math.round(window.innerHeight * d));
+    if (w === larg && h === alt) { return; }
+    larg = w; alt = h;
+    tela.width = w;
+    tela.height = h;
+    gl.viewport(0, 0, w, h);
+    if (!viva) { disegna(ridotto ? 0.18 : 0); }   /* da fermo, ridisegna subito */
+  }
+
+  function compila(tipo, sorgente) {
+    var s = gl.createShader(tipo);
+    gl.shaderSource(s, sorgente);
+    gl.compileShader(s);
+    if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) {
+      gl.deleteShader(s);
+      return null;
+    }
+    return s;
+  }
+
+  function contesto(c) {
+    var opzioni = {
+      alpha: false,
+      antialias: false,
+      depth: false,
+      stencil: false,
+      premultipliedAlpha: false,
+      preserveDrawingBuffer: false,
+      powerPreference: "low-power",
+      failIfMajorPerformanceCaveat: false
+    };
+    /* prima WebGL1, che e' quello che serve; WebGL2 solo come ripiego */
+    return c.getContext("webgl", opzioni)
+        || c.getContext("experimental-webgl", opzioni)
+        || c.getContext("webgl2", opzioni);
+  }
+
+  function costruisci() {
+    tela = document.createElement("canvas");
+    tela.id = "sfondo";
+    tela.setAttribute("aria-hidden", "true");
+
+    gl = contesto(tela);
+    if (!gl) { throw new Error("niente WebGL"); }
+
+    var v = compila(gl.VERTEX_SHADER, VERTICE);
+    var f = compila(gl.FRAGMENT_SHADER, FRAMMENTO);
+    if (!v || !f) { throw new Error("shader non compilato"); }
+
+    prog = gl.createProgram();
+    gl.attachShader(prog, v);
+    gl.attachShader(prog, f);
+    gl.linkProgram(prog);
+    if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) {
+      throw new Error("shader non collegato");
+    }
+    gl.deleteShader(v);
+    gl.deleteShader(f);
+    gl.useProgram(prog);
+
+    /* il triangolo unico: copre lo schermo e avanza */
+    var buf = gl.createBuffer();
+    gl.bindBuffer(gl.ARRAY_BUFFER, buf);
+    gl.bufferData(gl.ARRAY_BUFFER,
+      new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW);
+    var aPos = gl.getAttribLocation(prog, "aPos");
+    gl.enableVertexAttribArray(aPos);
+    gl.vertexAttribPointer(aPos, 2, gl.FLOAT, false, 0, 0);
+
+    locRes = gl.getUniformLocation(prog, "uRes");
+    locT = gl.getUniformLocation(prog, "uT");
+
+    /* se il contesto si perde (Safari in risparmio energetico lo fa davvero),
+       niente buco nero: si passa al ripiego in CSS */
+    tela.addEventListener("webglcontextlost", function (ev) {
+      ev.preventDefault();
+      fuoriUso("contesto perso");
+    }, false);
+
+    document.body.insertBefore(tela, document.body.firstChild);
+  }
+
+  function disegna(t) {
+    if (!gl || !prog) { return; }
+    gl.uniform2f(locRes, larg, alt);
+    gl.uniform1f(locT, t);
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
+  }
+
+  function battito(adesso) {
+    richiesta = 0;
+    if (!viva || !gl) { return; }
+    if (!partito) { partito = adesso; }
+    /* fract del giro: 0 -> 1 in DURATA secondi, poi ricomincia uguale */
+    var t = ((adesso - partito) / 1000) / DURATA;
+    t = t - Math.floor(t);
+    disegna(t);
+    richiesta = requestAnimationFrame(battito);
+  }
+
+  function dovrebbeGirare() {
+    return acceso && visibile && !ridotto && !document.hidden && !!gl;
+  }
+
+  function rivaluta() {
+    if (dovrebbeGirare()) {
+      if (!viva) {
+        viva = true;
+        partito = 0;                /* riparte da dove vuole, nessuno se ne accorge */
+        richiesta = requestAnimationFrame(battito);
+      }
+    } else {
+      viva = false;
+      if (richiesta) { cancelAnimationFrame(richiesta); richiesta = 0; }
+    }
+  }
+
+  function avvia() {
+    acceso = true;
+    if (!gl) { return; }
+    misura();
+    if (ridotto) {
+      /* movimento ridotto: un solo fotogramma, scelto perche' e' bello */
+      disegna(0.18);
+      return;
+    }
+    rivaluta();
+  }
+
+  function ferma() {
+    acceso = false;
+    rivaluta();
+  }
+
+  F.sfondo = { avvia: avvia, ferma: ferma };
+
+  /* --- partenza da solo, dentro un try/catch ------------------------------- */
+
+  function accendi() {
+    try {
+      costruisci();
+
+      var mm = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)");
+      ridotto = !!(mm && mm.matches);
+      if (mm && mm.addEventListener) {
+        mm.addEventListener("change", function (ev) {
+          ridotto = ev.matches;
+          if (ridotto) { rivaluta(); disegna(0.18); } else { rivaluta(); }
+        });
+      }
+
+      document.addEventListener("visibilitychange", rivaluta, false);
+      window.addEventListener("pagehide", ferma, false);
+      window.addEventListener("pageshow", function () { acceso = true; rivaluta(); }, false);
+      window.addEventListener("resize", misura, false);
+      window.addEventListener("orientationchange", misura, false);
+
+      /* la tela e' a tutto schermo e fissa: l'osservatore serve per i casi in cui
+         il sistema la toglie di mezzo (app in secondo piano su iOS) */
+      if (window.IntersectionObserver) {
+        new IntersectionObserver(function (voci) {
+          for (var i = 0; i < voci.length; i++) {
+            visibile = voci[i].isIntersecting;
+          }
+          rivaluta();
+        }, { threshold: 0 }).observe(tela);
+      }
+
+      avvia();
+    } catch (e) {
+      fuoriUso(e);
+    }
+  }
+
+  if (document.body) {
+    accendi();
+  } else {
+    document.addEventListener("DOMContentLoaded", accendi, { once: true });
+  }
+})();
+
+
+/* Pezzo B — disegna i messaggi.
+   REGOLA CHE NON SI NEGOZIA: mai innerHTML con testo che arriva dal server.
+   La risposta di Franca puo' contenere quello che un cliente ha scritto su
+   WhatsApp, letto da una schermata. Qui ogni cosa nasce da createElement e
+   textContent: cosi' un messaggio resta un messaggio e non diventa codice. */
+(function () {
+  "use strict";
+
+  // Se l'utente sta leggendo piu' su di tanto, non gli strappiamo la pagina
+  // da sotto gli occhi: oltre questa distanza dal fondo, niente scorrimento.
+  var SOGLIA_FONDO = 150;
+
+  function conversazione() {
+    return document.getElementById("conversazione");
+  }
+
+  // Chi scorre davvero: la conversazione, se e' lei ad avere l'overflow,
+  // altrimenti la pagina. Cosi' funziona comunque sia fatto il CSS.
+  function cheScorre() {
+    var c = conversazione();
+    if (c && c.scrollHeight > c.clientHeight + 1) return c;
+    return document.scrollingElement || document.documentElement;
+  }
+
+  function quantoManca(el) {
+    if (!el) return 0;
+    return el.scrollHeight - el.scrollTop - el.clientHeight;
+  }
+
+  // Vero se siamo abbastanza in fondo da poter seguire il discorso.
+  function seguiva() {
+    return quantoManca(cheScorre()) <= SOGLIA_FONDO;
+  }
+
+  /* ---- mini interprete del testo, scritto a mano ---------------------
+     Capisce tre cose sole: **grassetto**, le righe che cominciano con
+     "- " (elenco), e le righe vuote che separano i paragrafi.
+     Tutto quello che non riconosce resta testo, tale e quale. */
+
+  // Mette dentro `dove` i pezzi di una riga, con <strong> dove ci vuole.
+  function pezziDiRiga(riga, dove) {
+    var i = 0;
+    while (i < riga.length) {
+      var apre = riga.indexOf("**", i);
+      if (apre === -1) break;
+      var chiude = riga.indexOf("**", apre + 2);
+      if (chiude === -1) break;              // asterischi spaiati: restano testo
+      if (chiude === apre + 2) { i = apre + 2; continue; } // "****" vuoto
+      if (apre > i) dove.appendChild(document.createTextNode(riga.slice(i, apre)));
+      var forte = document.createElement("strong");
+      forte.textContent = riga.slice(apre + 2, chiude);
+      dove.appendChild(forte);
+      i = chiude + 2;
+    }
+    if (i < riga.length) dove.appendChild(document.createTextNode(riga.slice(i)));
+  }
+
+  // Un paragrafo: le sue righe separate da un a capo morbido.
+  function paragrafo(righe) {
+    var p = document.createElement("p");
+    for (var i = 0; i < righe.length; i++) {
+      if (i > 0) p.appendChild(document.createElement("br"));
+      pezziDiRiga(righe[i], p);
+    }
+    return p;
+  }
+
+  function elenco(voci) {
+    var ul = document.createElement("ul");
+    for (var i = 0; i < voci.length; i++) {
+      var li = document.createElement("li");
+      pezziDiRiga(voci[i], li);
+      ul.appendChild(li);
+    }
+    return ul;
+  }
+
+  // Costruisce dentro `dove` i nodi del testo.
+  function componi(testo, dove) {
+    var righe = String(testo === null || testo === undefined ? "" : testo)
+      .replace(/\r\n?/g, "\n")
+      .split("\n");
+    var pezzo = [];  // righe del paragrafo in corso
+    var voci = [];   // voci dell'elenco in corso
+
+    function chiudiParagrafo() {
+      if (pezzo.length) { dove.appendChild(paragrafo(pezzo)); pezzo = []; }
+    }
+    function chiudiElenco() {
+      if (voci.length) { dove.appendChild(elenco(voci)); voci = []; }
+    }
+
+    for (var i = 0; i < righe.length; i++) {
+      var riga = righe[i].replace(/\s+$/, "");
+      if (riga.trim() === "") { chiudiElenco(); chiudiParagrafo(); continue; }
+      if (/^\s*-\s+/.test(riga)) {
+        chiudiParagrafo();
+        voci.push(riga.replace(/^\s*-\s+/, ""));
+      } else {
+        chiudiElenco();
+        pezzo.push(riga);
+      }
+    }
+    chiudiElenco();
+    chiudiParagrafo();
+  }
+
+  /* ---- le funzioni del contratto ------------------------------------ */
+
+  // Crea la bolla e basta: non la attacca a niente.
+  function bolla(chi, testo) {
+    var tipo = (chi === "lui" || chi === "lei" || chi === "guaio") ? chi : "lei";
+    var div = document.createElement("div");
+    div.className = "bolla " + tipo;
+    // Chi legge con VoiceOver deve capire chi parla e accorgersi dei guai.
+    if (tipo === "guaio") {
+      div.setAttribute("role", "alert");
+    } else {
+      div.setAttribute("aria-label", tipo === "lui" ? "Tu" : "Franca");
+    }
+    componi(testo, div);
+    return div;
+  }
+
+  // Scorre in fondo: dolce, ma senza aspettare niente.
+  function inFondo() {
+    var el = cheScorre();
+    if (!el) return;
+    var giu = el.scrollHeight;
+    if (typeof el.scrollTo === "function") {
+      try {
+        el.scrollTo({ top: giu, behavior: "smooth" });
+        return;
+      } catch (e) { /* vecchi browser: sotto c'e' il modo secco */ }
+    }
+    el.scrollTop = giu;
+  }
+
+  // Crea la bolla, la attacca e segue il discorso.
+  function scrivi(chi, testo) {
+    var c = conversazione();
+    var div = bolla(chi, testo);
+    if (!c) return div;
+    var seguire = seguiva();          // si misura PRIMA di attaccare
+    c.appendChild(div);
+    if (seguire) inFondo();
+    return div;
+  }
+
+  // L'animazione "sta pensando". Ritorna il nodo: chi chiama lo toglie
+  // con .remove() quando arriva la risposta.
+  function pensa() {
+    var nodo = document.createElement("div");
+    nodo.className = "pensa";
+    nodo.setAttribute("role", "status");
+    nodo.setAttribute("aria-label", "Franca sta pensando");
+    // Tre puntini: i pallini li disegna il CSS su .pensa span.
+    for (var i = 0; i < 3; i++) nodo.appendChild(document.createElement("span"));
+    var c = conversazione();
+    if (c) {
+      var seguire = seguiva();
+      c.appendChild(nodo);
+      if (seguire) inFondo();
+    }
+    return nodo;
+  }
+
+  function svuota() {
+    var c = conversazione();
+    if (!c) return;
+    while (c.firstChild) c.removeChild(c.firstChild);
+  }
+
+  // Lo spazio comune: lo crea lo scheletro, qui si aggiunge solo il ramo.
+  window.F = window.F || { stato: {}, render: {}, azioni: {}, invio: {} };
+  window.F.render = window.F.render || {};
+  window.F.render.bolla = bolla;
+  window.F.render.scrivi = scrivi;
+  window.F.render.pensa = pensa;
+  window.F.render.inFondo = inFondo;
+  window.F.render.svuota = svuota;
+})();
+
+
+/* azioni.js - pezzo C: le azioni che Franca propone diventano tasti.
+   Due regole che qui non si toccano:
+   - niente innerHTML, mai: tutto con createElement e textContent, perche'
+     dentro una risposta puo' esserci quello che un cliente ha scritto su
+     WhatsApp;
+   - prima di mettere un indirizzo in un href si guarda lo schema. Il server
+     gia' filtra: questo e' il secondo lucchetto, e serve proprio al giorno in
+     cui il primo sbaglia. */
+(function () {
+  "use strict";
+
+  var F = (window.F = window.F || {});
+  F.azioni = F.azioni || {};
+
+  /* ------------------------------------------------------- il lucchetto */
+
+  // Gli unici schemi che possono finire in un href. Tutto il resto non
+  // diventa un tasto: niente javascript:, niente data:, niente shortcuts:.
+  var SCHEMI = [
+    "https:", "http:", "tel:", "sms:", "mailto:", "facetime:",
+    "facetime-audio:", "whatsapp:", "maps:", "comgooglemaps:", "spotify:",
+  ];
+
+  // Ritorna l'indirizzo normalizzato, oppure "" se non si apre. Si torna
+  // quello che ha letto URL, non la stringa di partenza: cosi' quello che
+  // finisce nell'href e' esattamente quello che e' stato controllato.
+  function indirizzoBuono(grezzo) {
+    var t = String(grezzo == null ? "" : grezzo).trim();
+    if (t === "") return "";
+    var u;
+    try { u = new URL(t); } catch (e) { return ""; }
+    return SCHEMI.indexOf(u.protocol.toLowerCase()) === -1 ? "" : u.href;
+  }
+
+  /* ----------------------------------------------------------- mattoni */
+
+  function nodo(tag, classe, testo) {
+    var n = document.createElement(tag);
+    if (classe) n.className = classe;
+    if (testo != null && testo !== "") n.textContent = testo;
+    return n;
+  }
+
+  // Una riga che spiega. .perche e' la frase che Franca direbbe ad alta voce.
+  function riga(testo, classe) {
+    return nodo("p", classe || "perche", testo);
+  }
+
+  // Un pezzo di testo lungo si mostra accorciato: il tasto copia tutto.
+  function anteprima(testo) {
+    var t = String(testo == null ? "" : testo).trim().replace(/\s+/g, " ");
+    return t.length > 220 ? t.slice(0, 219) + "\u2026" : t;
+  }
+
+  function tastoLink(indirizzo, etichetta, fuori) {
+    var a = nodo("a", "tasto", etichetta);
+    a.href = indirizzo;
+    a.rel = "noopener noreferrer";
+    // Una pagina web si apre a parte: se no, aggiunta alla schermata Home,
+    // l'app se ne andrebbe via dalla chat e il discorso resta li'.
+    if (fuori) a.target = "_blank";
+    return a;
+  }
+
+  function tastoPremi(etichetta, fai) {
+    var b = nodo("button", "tasto", etichetta);
+    b.type = "button";
+    b.addEventListener("click", fai);
+    return b;
+  }
+
+  // Dopo aver copiato il tasto lo dice, e due secondi dopo torna com'era.
+  function diFatto(tasto, parola) {
+    if (tasto.dataset.occupato === "si") return;
+    tasto.dataset.occupato = "si";
+    var prima = tasto.textContent;
+    tasto.textContent = parola || "Copiato";
+    setTimeout(function () {
+      tasto.textContent = prima;
+      tasto.dataset.occupato = "no";
+    }, 2000);
+  }
+
+  function copia(testo) {
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      return navigator.clipboard.writeText(testo).catch(ripiego);
+    }
+    return ripiego();
+    // Brutto, ma funziona anche dove gli appunti moderni non ci sono.
+    function ripiego() {
+      var area = document.createElement("textarea");
+      area.value = testo;
+      area.setAttribute("readonly", "");
+      area.style.position = "fixed";
+      area.style.opacity = "0";
+      document.body.appendChild(area);
+      area.select();
+      try { area.setSelectionRange(0, testo.length); } catch (e) {}
+      var fatto = false;
+      try { fatto = document.execCommand("copy"); } catch (e) { fatto = false; }
+      area.remove();
+      return fatto ? Promise.resolve() : Promise.reject(new Error("appunti"));
+    }
+  }
+
+  function nomePulito(titolo, coda) {
+    var n = String(titolo || "").trim().replace(/[^\w \-.]+/g, "").trim();
+    return (n === "" ? "Franca" : n.slice(0, 60)) + coda;
+  }
+
+  function scarica(nome, tipo, contenuto) {
+    var indirizzo = URL.createObjectURL(new Blob([contenuto], { type: tipo + ";charset=utf-8" }));
+    var a = document.createElement("a");
+    a.href = indirizzo; // un blob nostro, non un indirizzo che arriva da fuori
+    a.download = nome;
+    a.rel = "noopener";
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    // Si revoca, se no la pagina si tiene ogni file in memoria. Non subito
+    // pero': il telefono sta ancora leggendo il blob quando il click finisce,
+    // e toglierglielo di mano gli fa scaricare un file vuoto.
+    setTimeout(function () { URL.revokeObjectURL(indirizzo); }, 60000);
+  }
+
+  /* -------------------------------------------------- numeri, date, testi */
+
+  function numeroLeggibile(grezzo) {
+    var s = String(grezzo || "").trim();
+    if (s === "") return "";
+    var piu = s.charAt(0) === "+";
+    var cifre = s.replace(/\D/g, "");
+    if (cifre === "") return "";
+    var pref = "", resto = cifre;
+    if (piu && cifre.slice(0, 2) === "39") { pref = "+39 "; resto = cifre.slice(2); }
+    else if (piu) { pref = "+" + cifre.slice(0, 2) + " "; resto = cifre.slice(2); }
+    var pezzi = resto.length === 10
+      ? [resto.slice(0, 3), resto.slice(3, 6), resto.slice(6)]
+      : (resto.match(/.{1,3}/g) || [resto]);
+    return pref + pezzi.join(" ");
+  }
+
+  function dataValida(iso) {
+    var d = new Date(String(iso || ""));
+    return isNaN(d.getTime()) ? null : d;
+  }
+
+  function quandoScritto(d) {
+    try {
+      var giorno = new Intl.DateTimeFormat("it-IT", { weekday: "long", day: "numeric", month: "long" }).format(d);
+      var ora = new Intl.DateTimeFormat("it-IT", { hour: "2-digit", minute: "2-digit" }).format(d);
+      return giorno + " alle " + ora;
+    } catch (e) { return ""; }
+  }
+
+  // Nel calendario e nella rubrica virgole, punti e virgola e backslash vanno
+  // preceduti da un backslash, e gli a capo diventano la coppia \n.
+  function scappa(testo) {
+    return String(testo == null ? "" : testo)
+      .replace(/\\/g, "\\\\")
+      .replace(/;/g, "\\;")
+      .replace(/,/g, "\\,")
+      .replace(/\r\n|\r|\n/g, "\\n");
+  }
+
+  function oraUtc(d) {
+    return d.toISOString().replace(/[-:]/g, "").replace(/\.\d{3}/, "");
+  }
+
+  // Un percento storto farebbe saltare tutta la resa: meglio il grezzo.
+  function sciogli(t) {
+    try { return decodeURIComponent(t); } catch (e) { return t; }
+  }
+
+  function segnoUnico() {
+    return "franca-" + Date.now() + "-" + Math.floor(Math.random() * 1e6) + "@zonafranca";
+  }
+
+  /* ----------------------------------- le sei cose che da qui non si fanno */
+
+  var SOLO_TASTO = {
+    promemoria: "Il promemoria lo mette il tasto Franca sul telefono.",
+    timer: "Il timer lo fa partire il tasto Franca sul telefono.",
+    impostazione: "Questo del telefono lo cambia il tasto Franca.",
+    cancella_evento: "Per togliere dal calendario serve il tasto Franca sul telefono.",
+    foto: "La fotocamera la apre il tasto Franca sul telefono.",
+  };
+
+  /* ---------------------------------------------- come si chiama un tasto */
+
+  function etichettaIndirizzo(indirizzo) {
+    var u;
+    try { u = new URL(indirizzo); } catch (e) { return "Apri la pagina"; }
+    var schema = u.protocol.toLowerCase();
+    var casa = u.hostname.toLowerCase().replace(/^www\./, "");
+    if (schema === "tel:" || schema === "facetime:" || schema === "facetime-audio:") {
+      var n = numeroLeggibile(sciogli(u.pathname));
+      return (schema === "tel:" ? "Chiama " : "FaceTime ") + (n || "");
+    }
+    if (schema === "sms:") return "Scrivi un messaggio";
+    if (schema === "mailto:") {
+      var a = sciogli(u.pathname).trim();
+      return a ? "Scrivi la mail a " + a : "Scrivi una mail";
+    }
+    if (schema === "spotify:") return "Apri Spotify";
+    if (schema === "maps:" || schema === "comgooglemaps:") return "Apri le indicazioni";
+    if (schema === "whatsapp:" || casa === "wa.me" || casa === "wa.link" || casa === "api.whatsapp.com") return "Apri WhatsApp";
+    if (casa === "maps.apple.com" || casa === "maps.google.com") return "Apri le indicazioni";
+    if (casa === "google.com" && u.pathname.indexOf("/search") === 0) return "Cerca su Google";
+    if (casa === "ig.me" || casa.indexOf("instagram.com") !== -1) return "Apri Instagram";
+    if (casa === "m.me" || casa.indexOf("facebook.com") !== -1) return "Apri Facebook";
+    return "Apri " + (casa || "la pagina");
+  }
+
+  /* -------------------------------------------------------------- rendi */
+
+  F.azioni.rendi = function (azione) {
+    var a = azione || {};
+    var tipo = String(a.tipo || "");
+    var perche = String(a.perche || "").trim();
+    var note = String(a.note == null ? "" : a.note);
+    var titolo = String(a.titolo || "").trim();
+    var corpo = []; // i nodi da mettere nella scatola, in ordine
+
+    // Una domanda non e' un tasto: la risposta la scrive lui qui nella chat.
+    if (tipo === "chiedi") return null;
+
+    if (SOLO_TASTO[tipo]) {
+      corpo.push(riga(SOLO_TASTO[tipo], "solo-col-tasto"));
+    } else if (tipo === "apri_url") {
+      var dove = indirizzoBuono(a.url);
+      if (dove === "") corpo.push(riga("Questo indirizzo non lo posso aprire da qui."));
+      else corpo.push(tastoLink(dove, etichettaIndirizzo(dove), /^https?:$/.test(new URL(dove).protocol)));
+    } else if (tipo === "chiama") {
+      var numero = String(a.telefono || "").trim();
+      var chi = String(a.destinatario || "").trim();
+      var tel = indirizzoBuono("tel:" + numero.replace(/[^\d+]/g, ""));
+      if (tel === "" || numeroLeggibile(numero) === "") {
+        corpo.push(riga("Per telefonare da qui mi serve il numero."));
+      } else {
+        // Chi riceve si vede: e' l'unica difesa se un nome l'ha capito male.
+        corpo.push(tastoLink(tel, "Chiama " + (chi ? chi + " \u00b7 " : "") + numeroLeggibile(numero), false));
+      }
+    } else if (tipo === "manda") {
+      var mail = String(a.stato || "") === "mail";
+      var dest = String(a.destinatario || "").trim();
+      if (note.trim() === "" || dest === "") {
+        corpo.push(riga("Non so a chi mandarlo, o cosa scrivere."));
+      } else if (mail && dest.indexOf("@") === -1) {
+        corpo.push(riga("Per mandare la mail da qui mi serve l'indirizzo di posta."));
+      } else if (!mail && dest.replace(/\D/g, "").length < 3) {
+        corpo.push(riga("Per mandare il messaggio da qui mi serve il numero, non solo il nome."));
+      } else {
+        var verso = mail
+          ? "mailto:" + encodeURIComponent(dest).replace(/%40/g, "@") +
+            "?" + (titolo ? "subject=" + encodeURIComponent(titolo) + "&" : "") +
+            "body=" + encodeURIComponent(note)
+          : "sms:" + dest.replace(/[^\d+]/g, "") + "&body=" + encodeURIComponent(note);
+        var buono = indirizzoBuono(verso);
+        if (buono === "") {
+          corpo.push(riga("Questo messaggio non lo posso preparare da qui."));
+        } else {
+          corpo.push(riga(anteprima(note), "perche anteprima"));
+          corpo.push(tastoLink(
+            buono,
+            (mail ? "Manda la mail a " + dest : "Manda il messaggio a " + numeroLeggibile(dest)),
+            false,
+          ));
+        }
+      }
+    } else if (tipo === "appunti" || tipo === "condividi") {
+      if (note.trim() === "") {
+        corpo.push(riga("Non c'era niente da copiare."));
+      } else {
+        corpo.push(riga(anteprima(note), "perche anteprima"));
+        if (tipo === "condividi" && navigator.share) {
+          corpo.push(tastoPremi("Condividi", function () {
+            var t = this;
+            navigator.share({ text: note }).then(function () { diFatto(t, "Fatto"); }, function () {});
+          }));
+        } else {
+          corpo.push(tastoPremi("Copia il testo", function () {
+            var t = this;
+            copia(note).then(function () { diFatto(t, "Copiato"); }, function () { diFatto(t, "Non ci riesco"); });
+          }));
+        }
+      }
+    } else if (tipo === "evento") {
+      var inizio = dataValida(a.inizio);
+      var fine = dataValida(a.fine);
+      if (!inizio) {
+        corpo.push(riga("Di questo non ho capito il giorno."));
+      } else {
+        if (!fine || fine <= inizio) fine = new Date(inizio.getTime() + 2 * 3600000);
+        var nome = titolo || "Prenotazione";
+        var ics = [
+          "BEGIN:VCALENDAR",
+          "VERSION:2.0",
+          "PRODID:-//Franca//Chat//IT",
+          "CALSCALE:GREGORIAN",
+          "BEGIN:VEVENT",
+          "UID:" + segnoUnico(),
+          "DTSTAMP:" + oraUtc(new Date()),
+          "DTSTART:" + oraUtc(inizio),
+          "DTEND:" + oraUtc(fine),
+          "SUMMARY:" + scappa(nome),
+          "DESCRIPTION:" + scappa(note),
+          "END:VEVENT",
+          "END:VCALENDAR",
+          "",
+        ].join("\r\n");
+        var dettaglio = quandoScritto(inizio);
+        corpo.push(tastoPremi("Metti in calendario" + (dettaglio ? " \u00b7 " + dettaglio : ""), function () {
+          scarica(nomePulito(nome, ".ics"), "text/calendar", ics);
+        }));
+      }
+    } else if (tipo === "contatto") {
+      var tele = String(a.telefono || "").trim();
+      if (titolo === "" || tele.replace(/\D/g, "").length < 6) {
+        corpo.push(riga("Per salvarlo in rubrica mi serve il nome e il numero."));
+      } else {
+        var vcf = [
+          "BEGIN:VCARD",
+          "VERSION:3.0",
+          "FN:" + scappa(titolo),
+          "TEL;TYPE=CELL:" + scappa(tele),
+          "NOTE:" + scappa(note),
+          "END:VCARD",
+          "",
+        ].join("\r\n");
+        corpo.push(tastoPremi("Salva in rubrica \u00b7 " + titolo + " \u00b7 " + numeroLeggibile(tele), function () {
+          scarica(nomePulito(titolo, ".vcf"), "text/vcard", vcf);
+        }));
+      }
+    } else if (tipo === "file") {
+      if (note.trim() === "") {
+        corpo.push(riga("Il foglio era vuoto."));
+      } else {
+        var comeSiChiama = titolo || "Documento";
+        corpo.push(riga(anteprima(note), "perche anteprima"));
+        corpo.push(tastoPremi("Scarica \u00b7 " + comeSiChiama, function () {
+          scarica(nomePulito(comeSiChiama, ".txt"), "text/plain", note);
+        }));
+        if (String(a.stato || "") === "pdf") {
+          corpo.push(riga("Da qui esce come testo: il PDF lo fa il tasto Franca sul telefono.", "solo-col-tasto"));
+        }
+      }
+    } else {
+      return null; // un tipo che non conosco non diventa niente
+    }
+
+    if (corpo.length === 0) return null;
+
+    var scatola = nodo("div", "azione");
+    // La frase che Franca direbbe ad alta voce sta in cima: dice chi, cosa e
+    // quando, e il tasto sotto e' l'ultimo tocco. Non parte niente da solo.
+    if (perche !== "") scatola.appendChild(riga(perche));
+    for (var i = 0; i < corpo.length; i++) scatola.appendChild(corpo[i]);
+    return scatola;
+  };
+})();
+
+
+// invio.js — il pezzo che parla col server: manda quello che lui scrive (con la
+// foto, se c'e') e va a ripescare la cronologia quando la pagina si apre.
+// Non disegna niente: ritorna dati, e chi chiama decide cosa farci.
+(function () {
+  "use strict";
+
+  var ATTESA_MASSIMA = 90000; // 90 s: oltre, uno con le mani sporche molla
+  var FOTO_TROPPO_GRANDE = 4 * 1024 * 1024; // sopra i 4 MB la rimpiccioliamo noi
+  var LATO_LUNGO = 1600;
+  var QUALITA = 0.8;
+
+  // --- l'indirizzo e' la pagina stessa ---------------------------------------
+  // Niente indirizzi scritti a mano: la pagina arriva dal server, quindi il
+  // server e' qui. Si ripulisce chat=1, che serve solo ad aprire la pagina.
+  function indirizzo(aggiunte) {
+    var q = new URLSearchParams(location.search);
+    q.delete("chat");
+    if (aggiunte) {
+      for (var k in aggiunte) {
+        if (Object.prototype.hasOwnProperty.call(aggiunte, k)) q.set(k, aggiunte[k]);
+      }
+    }
+    var coda = q.toString();
+    return location.pathname + (coda ? "?" + coda : "");
+  }
+
+  function token() {
+    return (window.F && window.F.stato && window.F.stato.token) || "";
+  }
+
+  // --- l'ora, col fuso vero ---------------------------------------------------
+  // toISOString darebbe sempre UTC: a mezzanotte e mezza di Galatina sarebbe
+  // ancora ieri, e Franca ragiona sui giorni.
+  function adessoColFuso() {
+    var d = new Date();
+    var scarto = -d.getTimezoneOffset();
+    var segno = scarto >= 0 ? "+" : "-";
+    var a = Math.abs(scarto);
+    var due = function (n) { return String(n).padStart(2, "0"); };
+    return d.getFullYear() + "-" + due(d.getMonth() + 1) + "-" + due(d.getDate()) +
+      "T" + due(d.getHours()) + ":" + due(d.getMinutes()) + ":" + due(d.getSeconds()) +
+      segno + due(Math.floor(a / 60)) + ":" + due(a % 60);
+  }
+
+  // --- gli errori, detti come si direbbero a voce ------------------------------
+  function guaioDiStato(stato, rispostaDelServer) {
+    if (stato === 401) return "Il segreto non va bene. Ricontrollalo.";
+    if (stato === 429) return "Troppe richieste tutte insieme. Aspetta un attimo e riprova.";
+    if (stato === 500 || stato === 502 || stato === 503 || stato === 504) {
+      return "Il server non risponde. Riprova fra poco.";
+    }
+    // Per tutto il resto il server manda gia' una frase scritta per lui
+    // (foto troppo grande, formato strano): quella e' migliore della mia.
+    if (rispostaDelServer) return rispostaDelServer;
+    return "Qualcosa non ha funzionato. Riprova.";
+  }
+
+  // --- rimpicciolire la foto ---------------------------------------------------
+  // Una foto appena scattata con l'iPhone sta spesso sopra i 4 MB, e in 4G
+  // davanti al locale ci mette una vita. Il server ne accetta 6, ma il tempo
+  // lo paga lui.
+  function rimpicciolisci(foto) {
+    return new Promise(function (chiudi) {
+      var fatto = false;
+      var finisci = function (esito) { if (!fatto) { fatto = true; chiudi(esito); } };
+      var url = URL.createObjectURL(foto);
+      var img = new Image();
+      img.onload = function () {
+        try {
+          var lato = Math.max(img.width, img.height) || LATO_LUNGO;
+          var fattore = Math.min(1, LATO_LUNGO / lato);
+          var tela = document.createElement("canvas");
+          tela.width = Math.max(1, Math.round(img.width * fattore));
+          tela.height = Math.max(1, Math.round(img.height * fattore));
+          tela.getContext("2d").drawImage(img, 0, 0, tela.width, tela.height);
+          tela.toBlob(function (pezzo) {
+            URL.revokeObjectURL(url);
+            // Se per qualche motivo non si e' ristretta, teniamo l'originale:
+            // meglio lenta che assente.
+            if (!pezzo || pezzo.size >= foto.size) return finisci(foto);
+            finisci(new File([pezzo], "foto.jpg", { type: "image/jpeg" }));
+          }, "image/jpeg", QUALITA);
+        } catch (e) {
+          URL.revokeObjectURL(url);
+          finisci(foto);
+        }
+      };
+      img.onerror = function () { URL.revokeObjectURL(url); finisci(foto); };
+      img.src = url;
+      // Rete di sicurezza: se il decoder si pianta, dopo 15 s si manda com'e'.
+      setTimeout(function () { finisci(foto); }, 15000);
+    });
+  }
+
+  // --- manda ------------------------------------------------------------------
+  // Ritorna SEMPRE un oggetto. Se va male: { guaio: "<frase in italiano>" }.
+  // Mai un'eccezione che nessuno prende: chi chiama guarda solo .guaio.
+  async function manda(roba) {
+    roba = roba || {};
+    var testo = String(roba.testo == null ? "" : roba.testo);
+    var foto = roba.foto || null;
+
+    if (testo.trim() === "" && !foto) {
+      return { guaio: "Non c'e' niente da mandare." };
+    }
+    if (navigator.onLine === false) {
+      return { guaio: "Non c'e' linea. Controlla il telefono e riprova." };
+    }
+
+    if (window.F && window.F.stato) window.F.stato.inVolo = true;
+
+    var orologio = null;
+    var mollala = typeof AbortController === "function" ? new AbortController() : null;
+    try {
+      if (foto && foto.size > FOTO_TROPPO_GRANDE) foto = await rimpicciolisci(foto);
+
+      var modulo = new FormData();
+      modulo.append("testo", testo);
+      modulo.append("adesso", adessoColFuso());
+      if (foto) modulo.append("schermata", foto, foto.name || "foto.jpg");
+
+      var scaduto = false;
+      if (mollala) {
+        orologio = setTimeout(function () { scaduto = true; mollala.abort(); }, ATTESA_MASSIMA);
+      }
+
+      var risposta;
+      try {
+        risposta = await fetch(indirizzo(), {
+          method: "POST",
+          headers: { "x-assistente-token": token() },
+          body: modulo,
+          signal: mollala ? mollala.signal : undefined,
+        });
+      } catch (e) {
+        if (scaduto) return { guaio: "Ci sta mettendo troppo. Riprova." };
+        if (navigator.onLine === false) return { guaio: "Non c'e' linea. Controlla il telefono e riprova." };
+        return { guaio: "Non sono riuscito a parlare col server. Riprova." };
+      }
+
+      // Il corpo arriva comunque, anche sugli errori: dentro c'e' una frase
+      // gia' scritta per lui, e la preferiamo alla mia quando non so meglio.
+      var dati = null;
+      try { dati = await risposta.json(); } catch (e) { dati = null; }
+
+      if (!risposta.ok) {
+        var frase = guaioDiStato(risposta.status, dati && dati.risposta);
+        if (risposta.status === 401) {
+          // Il segreto sbagliato non si aggiusta aspettando: glielo
+          // rifacciamo incollare.
+          try {
+            if (window.F && window.F.stato && typeof window.F.stato.scordaToken === "function") {
+              window.F.stato.scordaToken();
+            }
+          } catch (e) { /* se non c'e', pazienza: la frase basta */ }
+        }
+        return { guaio: frase };
+      }
+
+      if (!dati || typeof dati.risposta !== "string") {
+        return { guaio: "Il server ha risposto in un modo che non capisco. Riprova." };
+      }
+      return { risposta: dati.risposta, azioni: Array.isArray(dati.azioni) ? dati.azioni : [] };
+    } catch (e) {
+      return { guaio: "Qualcosa non ha funzionato. Riprova." };
+    } finally {
+      if (orologio) clearTimeout(orologio);
+      // Qualunque cosa sia successa, l'attesa finisce qui: se restasse true
+      // la barra di scrittura gli rimarrebbe spenta in mano.
+      if (window.F && window.F.stato) window.F.stato.inVolo = false;
+    }
+  }
+
+  // --- cronologia ---------------------------------------------------------------
+  // Se va male torna []: la chat si apre vuota, non rotta. Riaprire la pagina
+  // non e' il momento di spiegargli un errore.
+  async function cronologia() {
+    try {
+      var mollala = typeof AbortController === "function" ? new AbortController() : null;
+      var orologio = mollala
+        ? setTimeout(function () { mollala.abort(); }, ATTESA_MASSIMA)
+        : null;
+      var risposta;
+      try {
+        risposta = await fetch(indirizzo({ magazzino: "scambi", quanti: "40" }), {
+          method: "POST",
+          headers: { "x-assistente-token": token() },
+          signal: mollala ? mollala.signal : undefined,
+        });
+      } finally {
+        if (orologio) clearTimeout(orologio);
+      }
+      if (!risposta.ok) return [];
+      var dati = await risposta.json();
+      var turni = dati && Array.isArray(dati.scambi) ? dati.scambi : [];
+      var voci = [];
+      for (var i = 0; i < turni.length; i++) {
+        var t = turni[i] || {};
+        // Un turno del server e' una coppia: prima parla lui, poi lei.
+        if (t.detto) voci.push({ chi: "lui", testo: String(t.detto), quando: t.quando || "" });
+        if (t.risposto) voci.push({ chi: "lei", testo: String(t.risposto), quando: t.quando || "" });
+      }
+      return voci;
+    } catch (e) {
+      return [];
+    }
+  }
+
+  window.F = window.F || { stato: {}, render: {}, azioni: {}, invio: {} };
+  window.F.invio = window.F.invio || {};
+  window.F.invio.manda = manda;
+  window.F.invio.cronologia = cronologia;
+})();
+
+</script>
+
+<script>
+// L'avvio. Sta in fondo perche' usa le funzioni degli altri pezzi.
+(function () {
+  "use strict";
+  var $ = function (id) { return document.getElementById(id); };
+  var app = $("app"), conversazione = $("conversazione"), testo = $("testo"), manda = $("manda"),
+      scrittura = $("scrittura"), scatta = $("scatta"), anteprima = $("anteprima"),
+      ingresso = $("ingresso"), segreto = $("segreto"), ingressoGuaio = $("ingressoGuaio");
+  var fotoScelta = null, indirizzoFoto = "";
+
+  // Nascondere con l'attributo E con lo stile: lo stile in riga vince su
+  // qualunque regola del CSS, cosi' "nascosto" vuol dire davvero nascosto.
+  function mostra(nodo, si) { nodo.hidden = !si; nodo.style.display = si ? "" : "none"; }
+
+  // Sul telefono il tasto Invio deve andare a capo, non mandare.
+  var telefono = window.matchMedia && window.matchMedia("(pointer: coarse)").matches;
+  if (!telefono) { testo.setAttribute("enterkeyhint", "enter"); }
+
+  F.stato.token = localStorage.getItem("franca-token") || "";
+
+  F.stato.scordaToken = function () {
+    localStorage.removeItem("franca-token");
+    F.stato.token = "";
+    F.stato.inVolo = false;
+    manda.disabled = false;
+    if (F.render.svuota) { F.render.svuota(); }
+    mostra(app, false);
+    mostra(ingresso, true);
+    segreto.value = "";
+  };
+
+  function tokenScaduto(e) {
+    var s = (e && (e.message || e.guaio || e)) + "";
+    return s.indexOf("401") >= 0 || /token|segreto/i.test(s);
+  }
+
+  // ---- la foto ----------------------------------------------------------
+  function pulisciFoto() {
+    fotoScelta = null;
+    scatta.value = "";
+    if (indirizzoFoto) { URL.revokeObjectURL(indirizzoFoto); indirizzoFoto = ""; }
+    while (anteprima.firstChild) { anteprima.removeChild(anteprima.firstChild); }
+    mostra(anteprima, false);
+    aggiornaManda();
+  }
+
+  scatta.addEventListener("change", function () {
+    var f = scatta.files && scatta.files[0];
+    if (!f) { pulisciFoto(); return; }
+    fotoScelta = f;
+    if (indirizzoFoto) { URL.revokeObjectURL(indirizzoFoto); }
+    indirizzoFoto = URL.createObjectURL(f);
+    while (anteprima.firstChild) { anteprima.removeChild(anteprima.firstChild); }
+    var img = document.createElement("img");
+    img.src = indirizzoFoto;
+    img.alt = "Foto scelta";
+    var via = document.createElement("button");
+    via.type = "button";
+    via.className = "via";
+    via.textContent = "Togli";
+    via.addEventListener("click", pulisciFoto);
+    anteprima.appendChild(img);
+    anteprima.appendChild(via);
+    mostra(anteprima, true);
+    aggiornaManda();
+  });
+
+  // ---- la riga di scrittura ---------------------------------------------
+  function adattaAltezza() {
+    testo.style.height = "auto";
+    var st = getComputedStyle(testo);
+    var riga = parseFloat(st.lineHeight);
+    if (!riga || isNaN(riga)) { riga = parseFloat(st.fontSize) * 1.4; }
+    var imbottitura = parseFloat(st.paddingTop || 0) + parseFloat(st.paddingBottom || 0);
+    var bordi = parseFloat(st.borderTopWidth || 0) + parseFloat(st.borderBottomWidth || 0);
+    var scatolaPiena = st.boxSizing === "border-box";
+    var massimo = riga * 5 + (scatolaPiena ? imbottitura + bordi : 0);
+    var voluta = scatolaPiena ? testo.scrollHeight + bordi : testo.scrollHeight - imbottitura;
+    testo.style.height = Math.min(voluta, massimo) + "px";
+    testo.style.overflowY = voluta > massimo ? "auto" : "hidden";
+  }
+
+  function aggiornaManda() {
+    manda.disabled = F.stato.inVolo || (!testo.value.trim() && !fotoScelta);
+  }
+
+  testo.addEventListener("input", function () { adattaAltezza(); aggiornaManda(); });
+
+  testo.addEventListener("keydown", function (e) {
+    if (e.key !== "Enter" || e.shiftKey || e.isComposing || telefono) { return; }
+    e.preventDefault();
+    invia();
+  });
+
+  scrittura.addEventListener("submit", function (e) { e.preventDefault(); invia(); });
+
+  // ---- il giro di una richiesta -----------------------------------------
+  function invia() {
+    if (F.stato.inVolo) { return; }           // due invii insieme = due risposte incrociate
+    var detto = testo.value.trim();
+    var allegata = fotoScelta;
+    if (!detto && !allegata) { return; }
+
+    F.stato.inVolo = true;
+    manda.disabled = true;
+    testo.value = "";
+    adattaAltezza();
+    pulisciFoto();
+
+    F.render.scrivi("lui", detto || "Guarda questa foto");
+    var pensiero = F.render.pensa ? F.render.pensa() : null;
+
+    Promise.resolve(F.invio.manda({ testo: detto, foto: allegata || null }))
+      .then(function (esito) {
+        if (pensiero && pensiero.remove) { pensiero.remove(); }
+        if (!esito || esito.guaio) {
+          F.render.scrivi("guaio", (esito && esito.guaio) || "Non sono riuscita a rispondere. Riprova fra un momento.");
+          return;
+        }
+        F.render.scrivi("lei", esito.risposta || "");
+        var azioni = esito.azioni || [];
+        for (var i = 0; i < azioni.length; i++) {
+          var nodo = F.azioni.rendi(azioni[i]);
+          if (nodo) { conversazione.appendChild(nodo); }
+        }
+        if (F.render.inFondo) { F.render.inFondo(); }
+      })
+      .catch(function (e) {
+        if (pensiero && pensiero.remove) { pensiero.remove(); }
+        if (tokenScaduto(e)) { F.render.scrivi("guaio", "Il segreto non va piu' bene: riscrivilo."); F.stato.scordaToken(); return; }
+        F.render.scrivi("guaio", "Non sono riuscita a mandare il messaggio. Controlla la linea e riprova.");
+      })
+      .then(function () {
+        F.stato.inVolo = false;
+        aggiornaManda();
+        if (!telefono) { testo.focus(); }
+      });
+  }
+
+  // ---- l'ingresso --------------------------------------------------------
+  ingresso.querySelector("form").addEventListener("submit", function (e) {
+    e.preventDefault();
+    // trim(): uno spazio di troppo incollato dal telefono e il server risponde 401.
+    var chiave = segreto.value.trim();
+    if (!chiave) {
+      ingressoGuaio.textContent = "Scrivi il segreto per entrare.";
+      mostra(ingressoGuaio, true);
+      segreto.focus();
+      return;
+    }
+    mostra(ingressoGuaio, false);
+    localStorage.setItem("franca-token", chiave);
+    F.stato.token = chiave;
+    segreto.value = "";
+    apriChat();
+  });
+
+  // ---- apertura ----------------------------------------------------------
+  function apriChat() {
+    mostra(ingresso, false);
+    mostra(app, true);
+    adattaAltezza();
+    aggiornaManda();
+    if (!F.invio.cronologia) { return; }
+    Promise.resolve(F.invio.cronologia())
+      .then(function (scambi) {
+        scambi = scambi || [];
+        F.stato.scambi = scambi;
+        for (var i = 0; i < scambi.length; i++) {
+          F.render.scrivi(scambi[i].chi, scambi[i].testo);
+        }
+        // Senza cronologia la chat si apriva muta: uno schermo vuoto e un
+        // campo da riempire, che per chi la apre la prima volta non dice
+        // niente. Due righe, e si capisce cosa farci.
+        if (scambi.length === 0) {
+          F.render.scrivi(
+            "lei",
+            "Eccomi, capo. Qui puoi scrivermi invece di parlare, e mandarmi una foto: una fattura, un foglio scritto a mano, un messaggio di un cliente.\n\nMi ricordo tutto quello che ci diciamo, qui e quando mi parli col tasto.",
+          );
+        }
+        if (F.render.inFondo) { F.render.inFondo(); }
+      })
+      .catch(function (e) {
+        if (tokenScaduto(e)) { F.stato.scordaToken(); return; }
+        F.render.scrivi("guaio", "Non sono riuscita a rileggere i messaggi di prima.");
+      });
+  }
+
+  if (F.stato.token) {
+    apriChat();
+  } else {
+    mostra(app, false);
+    mostra(ingresso, true);
+  }
+})();
+</script>
+
+</body>
+</html>
