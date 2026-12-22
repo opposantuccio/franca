@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-EWWkKKstH+mpWkWMUODcofrEnZICG74MVp5YeYYF9k0='; style-src 'unsafe-inline'; img-src 'self' blob: data:; media-src blob:; connect-src 'self' https://bomohwqeunebsilvghpk.supabase.co; manifest-src 'self'; worker-src 'self'; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-gpCtPi3HgvRFekwzwy7FKrCz0Tgr+kcmNjOneLGxk4E='; style-src 'unsafe-inline'; img-src 'self' blob: data:; media-src blob:; connect-src 'self' https://bomohwqeunebsilvghpk.supabase.co; manifest-src 'self'; worker-src 'self'; base-uri 'none'; form-action 'none'">
 <title>Franca</title>
 <meta name="description" content="L'assistente personale.">
 <meta name="robots" content="noindex, nofollow">
@@ -204,6 +204,8 @@ body.tastiera .velo { bottom: auto; height: var(--alto, 100dvh); }
 .foglio:focus { outline: none; }
 .foglio::before { content: ""; display: block; width: 2.5rem; height: .3125rem; margin: 0 auto .75rem; border-radius: 9px; background: var(--filo-forte); }
 .foglio > header { display: flex; align-items: center; justify-content: space-between; gap: 1rem; margin-bottom: 1rem; }
+/* toccando fuori non si chiude più: nei fogli lunghi la X deve restare in vista */
+body:not(.tastiera) .foglio > header { position: sticky; top: -.625rem; z-index: 3; margin-top: -.625rem; padding-top: .625rem; background: var(--foglio); }
 .foglio > header h2 { font: 500 1.625rem/1.2 var(--serif); }
 .foglio > .tasti { margin-top: 1.25rem; }
 .velo.via { animation: vela .18s reverse both; } .velo.via .foglio { animation: foglio .18s reverse both; }
@@ -213,7 +215,7 @@ body.tastiera .velo { bottom: auto; height: var(--alto, 100dvh); }
 #avvisi { position: fixed; left: 0; right: 0; bottom: calc(var(--giu) + 5.75rem); z-index: 50; display: grid; justify-items: center; gap: .5rem; padding: 0 1rem; pointer-events: none; }
 body.tastiera #avvisi { bottom: calc(100% - var(--alto, 100%) + 5rem); }
 /* con un foglio aperto la riga sale in cima: in basso coprirebbe «Salva» */
-body:has(> .velo) #avvisi { bottom: auto; top: calc(var(--su) + .75rem); }
+body:has(> .velo) #avvisi { bottom: auto !important; top: calc(var(--su) + .75rem); } /* !important: Tavoli e chat hanno una regola più forte per il fondo, e legata sopra e sotto la riga si stirava su tutto il foglio */
 .avviso { pointer-events: auto; width: 100%; max-width: 560px; display: flex; align-items: center; gap: .75rem; min-height: 3.75rem; padding: .625rem .625rem .625rem 1.125rem; border-radius: 18px; background: var(--avviso); color: var(--su-avviso); font-weight: 550; box-shadow: 0 12px 40px rgba(0, 0, 0, .45); animation: sale .25s var(--curva) both; }
 .avviso > span { flex: 1; line-height: 1.3; }
 .avviso button { flex: none; min-height: 2.75rem; padding: 0 1rem; border-radius: 12px; font-weight: 700; color: var(--avviso-tasto); background: color-mix(in srgb, var(--avviso-tasto) 14%, transparent); }
@@ -702,6 +704,7 @@ body[data-schermo="tavoli"]:not(.tastiera) #avvisi { bottom: calc(var(--giu) + 9
 .quaderni-finito > .riga { flex: 1 1 10rem; width: auto; }
 .quaderni-salva { pointer-events: none; }
 .quaderni-salva:not(.foglio), .foglio.quaderni-salva > * { opacity: .6; }
+.foglio.quaderni-salva > header { pointer-events: auto; opacity: 1; } /* con la linea lenta la X deve funzionare: toccare fuori non chiude più */
 .quaderni-piega { display: flex; align-items: center; justify-content: space-between; width: 100%; min-height: 3rem; margin: -.375rem 0; font-size: 1.0625rem; font-weight: 600; color: var(--tenue); }
 .quaderni-piega .freccia { transition: transform .18s var(--curva); }
 .quaderni-piega[aria-expanded="true"] .freccia { transform: rotate(90deg); }
@@ -1329,7 +1332,7 @@ try {
   "use strict";
   const F = (window.F = window.F || {});
   F.schermi = F.schermi || {};
-  F.stato = { token: "", nome: "Franca", capo: "", comando: "Franca", attivita: [], avvisi: false, primaVolta: false, inVolo: false };
+  F.stato = { token: "", nome: "Franca", capo: "", comando: "Franca", attivita: [], avvisi: null /* finché «oggi» non lo dice, non si sa */, primaVolta: false, inVolo: false };
 
   // La pagina sta su GitHub, il server su Supabase (che l'HTML non lo serve).
   // L'indirizzo non è un segreto: senza il segreto risponde 401 a chiunque.
@@ -1519,8 +1522,9 @@ try {
   F.annulla = async function (quale) {
     try {
       const r = await F.rete("annulla", quale);
-      F.avviso(r.fatto ? "Annullato: " + r.detto : F.maiuscola(r.perche) + ".", { guaio: !r.fatto });
-      if (r.fatto) F.cambiato(["tutto"]);
+      const gia = !r.fatto && /già stato annullato/.test(r.perche || ""); // riprovato, ma la prima volta era arrivato
+      F.avviso(r.fatto ? "Annullato: " + r.detto : F.maiuscola(r.perche) + ".", { guaio: !r.fatto && !gia });
+      if (r.fatto || gia) F.cambiato(["tutto"]);
       return r.fatto;
     } catch (e) { F.avviso(e.message, { guaio: true, annulla: quale }); return false; } // senza linea il tasto resta, per riprovare
   };
@@ -1547,7 +1551,7 @@ try {
       F.el("header", F.el("h2", titolo), F.el("button", { classe: "tondino", type: "button", "aria-label": "Chiudi", click: () => io.chiudi() }, F.icona("chiudi"))), F.el("div", corpo), tasti.length > 0 && F.el("div", { classe: "tasti" }, tasti));
     // Chi ha già toccato un campo e tocca fuori vuole solo mandare via la tastiera: per chiudere c'è la X.
     let toccato = false;
-    for (const x of ["input", "click"]) scatola.addEventListener(x, (e) => { if (e.target.closest?.(".campo")) toccato = true; });
+    for (const x of ["input", "click"]) scatola.addEventListener(x, (e) => { if (e.target.closest?.(".campo, input, textarea")) toccato = true; });
     const velo = F.el("div", { classe: "velo", click: (e) => { if (e.target === velo && !toccato) io.chiudi(); } }, scatola);
     const io = { nodo: scatola, chiudi() { if (aperto !== io) return; aperto = null; velo.classList.add("via"); setTimeout(() => velo.remove(), 180); prima?.focus?.({ preventScroll: true }); quandoChiude?.(); } };
     aperto = io; document.body.append(velo); scatola.focus({ preventScroll: true });
@@ -2166,7 +2170,7 @@ try {
     for (const v of tutte) {
       const g = F.data.giornoDi(v.quando);
       if (g !== giorno) { giorno = g; const nome = F.maiuscola(F.data.lungo(g)); if (giorni.get(g)?.textContent !== nome) giorni.set(g, F.el("p", { classe: "data-chat" }, nome)); voluti.push(giorni.get(g)); }
-      const firma = JSON.stringify([v, (v.registrato || []).map((x) => annullate.has(x.mossa)), F.stato.comando]);
+      const firma = JSON.stringify([v, (v.registrato || []).map((x) => annullate.has(x.mossa)), F.stato.comando, F.stato.avvisi]);
       const c = nodi.get(v.chiave);
       voluti.push(c?.firma === firma ? c.nodo : nuovoNodo(v.chiave, scambio(v), firma, !c && inFondo && letto));
     }
@@ -2225,7 +2229,7 @@ try {
     try {
       const r = await F.rete("annulla", { mossa: x.mossa }), gia = /già stato annullato/.test(r.perche || "");
       if (!r.fatto && !gia) F.avviso(F.maiuscola(r.perche) + ".", { guaio: true });
-      else { annullate.add(x.mossa); F.tieni("annullate", [...annullate].slice(-300)); disponi(); return; }
+      else { annullate.add(x.mossa); F.tieni("annullate", [...annullate].slice(-300)); disponi(); F.rete("oggi").then(F.presentati).catch(() => {}); return; }
     } catch (e) { F.avviso(e.message, { guaio: true }); }
     tasto.disabled = false;
   }
@@ -2250,7 +2254,7 @@ try {
     const nuovo = F.stato.primaVolta || F.stato.attivita.length === 0, capo = F.stato.capo ? " " + F.stato.capo : "";
     const [titolo, testo, esempi] = nuovo
       ? [`Ciao${capo}, sono ${F.stato.nome}`, "Per darti una mano devo conoscere il tuo lavoro. Che locale hai, e dove? Scrivimelo come lo diresti a voce.", ["Ho un ristorante a Galatina, chiuso il lunedì, 60 posti", "Ho anche un b&b, tre camere", "Il pesce lo porta Mario"]]
-      : [`Dimmi pure${capo && "," + capo}`, "Scrivi come parli: segno, ricordo e preparo i messaggi. Leggo anche le foto e i PDF.", ["Com'è messa stasera?", "Nella spesa: pomodori, farina, burrata", "Segna Rossi sabato alle 21, in sei"]];
+      : [`Dimmi pure${capo && "," + capo}`, "Scrivi come parli: segno, ricordo e preparo i messaggi. Leggo anche le foto e i PDF.", ["Com'è messa stasera?", "Nella spesa: pomodori, farina, burrata", "Segna Rossi sabato alle 21, in sei", "Ho un'idea, dimmi la verità: "]];
     return F.el("div", { classe: "chat-benvenuto" }, F.orbe("3.75rem"), F.el("h2", titolo), F.el("p", testo),
       F.el("div", { classe: "chat-esempi" }, F.el("p", "Tocca un esempio e cambialo"), esempi.map((e) => F.el("button", { type: "button", click: () => scriviNellaRiga(e, esempi.includes(campo.value.trim())) }, e))));
   }
@@ -2818,7 +2822,9 @@ try {
       else if (locale?.chiusura && semplice(locale.chiusura).includes(semplice(settimana))) dice.push([true, `È ${settimana}. Giorno di chiusura che mi hai detto: ${locale.chiusura}.`]);
       if (d && ora) {
         const pranzo = ora >= "05:00" && ora < "17:00", altri = d.servizi[pranzo ? 0 : 1].righe.filter((x) => vivo(x) && x.id !== r.id), gia = altri.reduce((s, x) => s + x.quanti, 0), tot = gia + n, posti = locale ? locale.posti : d.posti;
-        const doppio = nuova && nome && altri.find((x) => x.stato === "" && semplice(x.titolo) === nome && oraDi(x) === ora);
+        // Con un altro numero sono altri Rossi: il server ne fa due, e «se salvi cambi quella» sarebbe falso.
+        const tel = F.tel(String(leggi("telefono") || "").replace(/[^\d+]/g, ""));
+        const doppio = nuova && nome && altri.find((x) => x.stato === "" && semplice(x.titolo) === nome && oraDi(x) === ora && !(tel && x.telefono && F.tel(x.telefono) !== tel));
         if (doppio) dice.push([true, `C'è già ${doppio.titolo} alle ${ora}, ${quanti(doppio.quanti)}: se salvi cambi quella. Se sono altri, aggiungi qualcosa al nome.`]);
         else if (posti > 0 && tot > posti) dice.push([true, `${F.maiuscola(perEsteso(giorno))} a ${pranzo ? "pranzo" : "cena"}, con questi, siete ${F.numero(tot)} su ${F.numero(posti)}: ${F.numero(tot - posti)} oltre i posti. Se vuoi la segno lo stesso.`]);
         else if (gia > 0 || posti > 0) dice.push([false, `${F.maiuscola(perEsteso(giorno))} a ${pranzo ? "pranzo" : "cena"}, con questi, siete ${F.numero(tot)}${posti > 0 ? " su " + F.numero(posti) : ""}.`]);
@@ -3520,10 +3526,10 @@ try {
   const daCapo = (r) => ({ titolo: r.titolo, chi: r.chi, telefono: r.telefono, note: r.note, quanti: r.quanti, stato: r.stato, attivita: r.attivita, ogni: r.dati?.ogni || "",
     ...(r.valore === null ? {} : { valore: r.valore }), ...(r.giorno ? { quando: r.giorno + (ora(r) && "T" + ora(r)) } : {}), ...(r.fino ? { fino: fine(r) + "T" + F.data.ora(r.fino) } : {}) });
 
-  function apri(libro, r, valori, giaCambiato = false) {
+  function apri(libro, r, valori, giaCambiato = false, memoria = {}) {
     const q = Q[libro], m = F.modulo(q.campi(r), r ? { ...q.valori(r), ...valori } : { ...q.valori({ dati: {} }), ...q.parte?.(), ...valori });
     const foto = () => JSON.stringify(Object.values(m.pezzi).map((p) => p.leggi()));
-    const prima = foto(), cambiato = () => giaCambiato || foto() !== prima, memoria = {};
+    const prima = foto(), cambiato = () => giaCambiato || foto() !== prima;
     let scritto = false;
     for (const p of Object.values(m.pezzi)) if (p.campo.matches("textarea")) distendi(p);
 
@@ -3552,7 +3558,12 @@ try {
     } };
     const finito = () => { scritto = true; f.chiudi(); };
     /** Un tasto che scrive e poi chiude. */
-    io.tasto = (testo, opzioni, lavoro) => { const t = F.tasto(testo, { ...opzioni, click: () => una(t, async () => { const x = await lavoro(); if (x && !scritto) finito(); return x; }) }); return t; };
+    io.tasto = (testo, opzioni, lavoro) => { const t = F.tasto(testo, { ...opzioni, click: () => una(t, async () => { const x = await lavoro(); if (x && !scritto) finito(); else if (!x && F.foglioAperto() !== f && cambiato()) riprendi(); return x; }) }); return t; };
+    /** Chiuso senza salvare, o chiuso mentre salvava e poi non è riuscito: quello che ha scritto non si perde. */
+    const riprendi = () => {
+      const v = {}; for (const [k, p] of Object.entries(m.pezzi)) v[k] = p.campo.matches("input, textarea") ? p.campo.value : p.leggi();
+      F.avviso("Non hai salvato.", { tasto: { testo: "Riprendi", click: () => apri(libro, r, v, true, memoria) } });
+    };
 
     const cima = r ? q.cima(r, io) : [], piena = cima.flat().some((n) => n?.querySelector?.(".pieno") || n?.classList?.contains("pieno"));
     const corpo = el("div", { classe: "pila quaderni-foglio" },
@@ -3562,8 +3573,7 @@ try {
       r && r.stato !== "disdetta" && io.tasto(q.togli, { tipo: "pericolo largo", icona: "cestino" }, () => scrivi(suRiga(r, { fai: "togli" }))));
     const f = F.foglio({ titolo: r ? nome(r) || F.maiuscola(libro) : q.nuova, corpo, quandoChiude() {
       if (scritto || !cambiato() || f.nodo.classList.contains("quaderni-salva")) return; // sta ancora salvando: «Non hai salvato» sarebbe falso
-      const v = {}; for (const [k, p] of Object.entries(m.pezzi)) v[k] = p.campo.matches("input, textarea") ? p.campo.value : p.leggi();
-      F.avviso("Non hai salvato.", { tasto: { testo: "Riprendi", click: () => apri(libro, r, v, true) } });
+      riprendi();
     } });
     requestAnimationFrame(() => { for (const p of Object.values(m.pezzi)) p.distendi?.(); });
     return f;
@@ -3571,7 +3581,7 @@ try {
   /** Le note crescono con quello che c'è scritto, e oltre 6000 lettere (il massimo del server) lo dice. */
   function distendi(p) {
     p.campo.maxLength = 6000;
-    p.distendi = () => { p.campo.style.height = "auto"; p.campo.style.height = Math.max(p.campo.scrollHeight + 2, 96) + "px"; };
+    p.distendi = () => { const f = p.campo.closest(".foglio"), su = f?.scrollTop; p.campo.style.height = "auto"; p.campo.style.height = Math.max(p.campo.scrollHeight + 2, 96) + "px"; if (f) f.scrollTop = su; };
     p.campo.addEventListener("input", () => { p.distendi(); const pieno = p.campo.value.length >= 6000; p.storta.hidden = !pieno; p.storta.textContent = pieno ? "Qui non ci sta altro: il resto mettilo in un'altra nota." : ""; });
   }
   const telefono = (r, testo) => r.telefono ? [F.tasto("Chiama", { icona: "telefono", href: F.link.chiama(r.telefono) }), F.tasto("Apri WhatsApp", { icona: "messaggio", href: F.link.whatsapp(r.telefono, testo), target: "_blank", rel: "noopener noreferrer" })] : [];
@@ -3614,7 +3624,7 @@ try {
       campi: () => [COSA("Cosa ti ricordo", "Ordinare il vino"), { nome: "giorno", etichetta: "Giorno", tipo: "giorno", accanto: true, obbligatorio: true }, { nome: "ora", etichetta: "Ora", tipo: "ora", accanto: true, obbligatorio: true }, RIPETE, NOTE],
       voce(v, r, no) { return (v.giorno !== r?.giorno || v.ora !== ora(r)) && Date.parse(v.giorno + "T" + v.ora) <= Date.now() ? no("ora", "Quest'ora è già passata.") : comune(v); },
       cima: (r, io) => [inBreve(ora(r), F.maiuscola(insieme(F.data.lungo(r.giorno), r.dati?.ogni && "ogni " + r.dati.ogni)), r.stato && targa(r.stato === "fatto" ? "fatto" : "già ricordato", "verde")), tasti(r.stato === "fatto" ? null : io.tasto("Fatto", { tipo: "pieno", icona: "spunta" }, () => chiudi(r)))],
-      sopra: () => F.stato.avvisi ? [] : [el("section", { classe: "lastra attenta quaderni-arioso" }, el("h2", "Gli avvisi del telefono sono spenti"), nota("Qui li vedi, ma il telefono non suona."), el("div", { classe: "tasti" }, F.tasto("Vai ad accenderli", { tipo: "verde basso", icona: "campana", click: () => F.vai("impostazioni") })))],
+      sopra: () => F.stato.avvisi !== false ? [] : [el("section", { classe: "lastra attenta quaderni-arioso" }, el("h2", "Gli avvisi del telefono sono spenti"), nota("Qui li vedi, ma il telefono non suona."), el("div", { classe: "tasti" }, F.tasto("Vai ad accenderli", { tipo: "verde basso", icona: "campana", click: () => F.vai("impostazioni") })))],
     },
     ospite: {
       schermo: "ospiti", nome: "Ospiti", icona: "letto", nuova: "Nuovo ospite", chiedi: { libro: "ospite", alContrario: true, quante: 300 },
@@ -3960,7 +3970,7 @@ try {
   const DENTRO = {
     scadenza(r) { const p = r.filter((x) => x.valore !== null).length, s = r.filter((x) => x.giorno && x.giorno < oggi()).length; return [insieme(p > 0 && `${p} da pagare`, r.length - p > 0 && `${r.length - p} da fare`), s > 0 && targa(F.plurale(s, "scaduta", "scadute"), "rossa")]; },
     impegno(r) { const x = r.filter(aVenire).sort(perQuando); return [x.length ? `${F.maiuscola(quandoBreve(x[0]))}: ${x[0].titolo}` : "Niente in arrivo"]; },
-    avviso(r) { const x = r.filter((y) => !y.stato && !passato(y)).sort(perQuando); return [x.length ? `${F.maiuscola(quandoBreve(x[0]))}: ${x[0].titolo}` : "Niente in arrivo", !F.stato.avvisi && targa("spenti", "ambra")]; },
+    avviso(r) { const x = r.filter((y) => !y.stato && !passato(y)).sort(perQuando); return [x.length ? `${F.maiuscola(quandoBreve(x[0]))}: ${x[0].titolo}` : "Niente in arrivo", F.stato.avvisi === false && targa("spenti", "ambra")]; },
     ospite(r) { const a = r.filter((x) => !x.stato && x.giorno === oggi()), d = r.filter((x) => x.stato === "arrivato").length, p = r.filter((x) => !x.stato && x.giorno > oggi()).length; return [F.maiuscola(insieme(a.length > 0 && `oggi ${a.length === 1 ? "arriva" : "arrivano"} ${a.map((x) => x.titolo).join(", ")}`, d > 0 && `${d} dentro`, p > 0 && `${p} in arrivo`)) || "Camere libere"]; },
     frigo(r) { const f = perFrigo(r), n = f.filter(([x]) => x.giorno === oggi()).length, c = f.filter(([x]) => alto(x)).length; return [f.length ? n === f.length ? "Segnati tutti oggi" : `Oggi segnati ${n} su ${f.length}` : "Nessuna misura da due mesi", c > 0 && targa(`${c} fuori`, "rossa")]; },
     piatto(r) { const c = r.filter((x) => !controllato(x)).length, f = r.filter((x) => x.stato === "finito").length; return [f > 0 ? `${quanti(f, "finito", "finiti")} su\u00a0${r.length}` : quanti(r.length, "piatto", "piatti"), c > 0 && targa(`${c} da controllare`, "ambra")]; },
@@ -5155,14 +5165,21 @@ try {
   // Su iPhone la tastiera copre la pagina senza rimpicciolirla: la misuriamo noi.
   const vv = window.visualViewport;
   if (vv) {
-    let alta = 0;
+    let alta = 0, dito = -1;
+    // In una nota più alta dello schermo il mezzo non è dove scrive: si tiene in vista il punto che ha toccato.
+    document.addEventListener("pointerdown", (e) => { const c = e.target.closest?.(".foglio textarea"); dito = c ? e.clientY - c.getBoundingClientRect().top : -1; }, { passive: true });
+    document.addEventListener("input", () => { dito = -1; });
     const misura = () => {
       const su = window.innerHeight - vv.height > 120;
       document.body.classList.toggle("tastiera", su);
       su ? document.documentElement.style.setProperty("--alto", vv.height + "px") : document.documentElement.style.removeProperty("--alto");
       if (su) window.scrollTo(0, 0);
       // Il foglio si è accorciato: il campo in cui sta scrivendo può essere finito sotto.
-      if (su && vv.height !== alta) requestAnimationFrame(() => { const c = document.activeElement; if (c?.matches("input, textarea") && c.closest(".foglio")) c.scrollIntoView({ block: "center" }); });
+      if (su && vv.height !== alta) requestAnimationFrame(() => {
+        const c = document.activeElement, f = c?.matches("input, textarea") && c.closest(".foglio");
+        if (f && c.offsetHeight < f.clientHeight * .8) c.scrollIntoView({ block: "center" });
+        else if (f && dito >= 0) f.scrollTop += c.getBoundingClientRect().top + dito - f.getBoundingClientRect().top - f.clientHeight / 2;
+      });
       alta = su ? vv.height : 0;
     };
     vv.addEventListener("resize", misura); vv.addEventListener("scroll", misura);
@@ -5207,7 +5224,7 @@ try {
 
 /* si parte */
 for (const b of document.querySelectorAll("#barra [data-icona]")) b.prepend(F.icona(b.dataset.icona));
-F.VERSIONE = "029f4efc5c";
+F.VERSIONE = "66cacfea6b";
 F.parti();
 </script>
 </body>
