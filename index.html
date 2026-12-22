@@ -695,6 +695,18 @@ html.senza-webgl #sfondo { display: none; }
 #ingresso .scatola .nome { margin: 0 0 var(--p1) 0; font-size: 30px; font-weight: 680; letter-spacing: -0.02em; color: var(--inchiostro); }
 #ingresso .scatola .spiega.guaio { color: #FF9AA6; }
 
+/* La foto che ha mandato lui, dentro la bolla e mai oltre.
+   Senza questa regola l'immagine esce a dimensione vera e sfonda la bolla. */
+.bolla .allegata {
+  display: block;
+  max-width: 100%;
+  width: auto;
+  height: auto;
+  border-radius: 12px;
+}
+
+.bolla .allegata + p { margin-top: 10px; }
+
 </style>
 <script>
 // Lo spazio comune: lo creo QUI, prima di ogni altro pezzo, perche' render,
@@ -1230,7 +1242,22 @@ window.F = { stato: { token: "", inVolo: false, scambi: [] }, render: {}, azioni
   /* ---- le funzioni del contratto ------------------------------------ */
 
   // Crea la bolla e basta: non la attacca a niente.
-  function bolla(chi, testo) {
+  // Mette la foto dentro la bolla. L'indirizzo temporaneo si butta appena
+  // l'immagine e' caricata: da li' in poi la tiene il browser, e non resta
+  // un indirizzo aperto per ogni foto mandata.
+  function allega(foto, div) {
+    var indirizzo;
+    try { indirizzo = URL.createObjectURL(foto); } catch (e) { return; }
+    var img = document.createElement("img");
+    img.className = "allegata";
+    img.alt = "La foto che hai mandato";
+    img.onload = function () { URL.revokeObjectURL(indirizzo); };
+    img.onerror = function () { URL.revokeObjectURL(indirizzo); img.remove(); };
+    img.src = indirizzo;
+    div.appendChild(img);
+  }
+
+  function bolla(chi, testo, foto) {
     var tipo = (chi === "lui" || chi === "lei" || chi === "guaio") ? chi : "lei";
     var div = document.createElement("div");
     div.className = "bolla " + tipo;
@@ -1240,7 +1267,10 @@ window.F = { stato: { token: "", inVolo: false, scambi: [] }, render: {}, azioni
     } else {
       div.setAttribute("aria-label", tipo === "lui" ? "Tu" : "Franca");
     }
-    componi(testo, div);
+    if (foto) { allega(foto, div); }
+    // Senza questo, una bolla con la sola foto si portava dietro un paragrafo
+    // vuoto che apriva un buco sotto l'immagine.
+    if (testo) { componi(testo, div); }
     return div;
   }
 
@@ -1259,9 +1289,9 @@ window.F = { stato: { token: "", inVolo: false, scambi: [] }, render: {}, azioni
   }
 
   // Crea la bolla, la attacca e segue il discorso.
-  function scrivi(chi, testo) {
+  function scrivi(chi, testo, foto) {
     var c = conversazione();
-    var div = bolla(chi, testo);
+    var div = bolla(chi, testo, foto);
     if (!c) return div;
     var seguire = seguiva();          // si misura PRIMA di attaccare
     c.appendChild(div);
@@ -2010,9 +2040,10 @@ window.F = { stato: { token: "", inVolo: false, scambi: [] }, render: {}, azioni
     manda.disabled = true;
     testo.value = "";
     adattaAltezza();
+    // La bolla PRIMA della pulizia: pulisciFoto() butta l'indirizzo
+    // dell'immagine, quindi pulendo per prima la foto spariva dalla chat.
+    F.render.scrivi("lui", detto, allegata || null);
     pulisciFoto();
-
-    F.render.scrivi("lui", detto || "Guarda questa foto");
     var pensiero = F.render.pensa ? F.render.pensa() : null;
 
     Promise.resolve(F.invio.manda({ testo: detto, foto: allegata || null }))
