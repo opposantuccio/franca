@@ -1,6 +1,6 @@
 // sw.js: il lavorante. Gira in sottofondo anche con l'app chiusa e fa due cose
 // sole: mostra gli avvisi, e apre la pagina quando non c'è linea.
-// Versione 66cacfea6b (la scrive il montatore: cambiando un byte, il telefono si accorge che c'è il nuovo).
+// Versione 5946d85860 (la scrive il montatore: cambiando un byte, il telefono si accorge che c'è il nuovo).
 "use strict";
 
 const COPIA = "franca-pagina", PAGINA = "./", CONTORNO = ["icone/icona-192.png", "icone/icona-180.png", "manifest.webmanifest"];

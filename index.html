@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-gpCtPi3HgvRFekwzwy7FKrCz0Tgr+kcmNjOneLGxk4E='; style-src 'unsafe-inline'; img-src 'self' blob: data:; media-src blob:; connect-src 'self' https://bomohwqeunebsilvghpk.supabase.co; manifest-src 'self'; worker-src 'self'; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-AKP4lVUKqy4FOcJWlr4y1UjPj6iWHCZ4hh/meD6aYVs='; style-src 'unsafe-inline'; img-src 'self' blob: data:; media-src blob:; connect-src 'self' https://bomohwqeunebsilvghpk.supabase.co; manifest-src 'self'; worker-src 'self'; base-uri 'none'; form-action 'none'">
 <title>Franca</title>
 <meta name="description" content="L'assistente personale.">
 <meta name="robots" content="noindex, nofollow">
@@ -4991,7 +4991,7 @@ try {
         passo(2, [F.el("div", { classe: "voce spenta" }, F.el("span", "Aggiungi ai preferiti"), F.icona("stella")), F.el("div", { classe: "voce tocca" }, F.el("span", "Aggiungi alla schermata Home"), piu)],
           "«Aggiungi alla schermata Home»", "Non c'è? Scorri l'elenco in su, sta più in basso."),
         passo(3, F.el("div", { classe: "cima" }, F.el("span", "Annulla"), F.el("span", { classe: "tocca aggiungi" }, "Aggiungi")),
-          "Tocca «Aggiungi»", "È in alto a destra. Il resto lascialo com'è.")),
+          "Tocca «Aggiungi»", "È in alto a destra. Lì sopra c'è il nome dell'icona: se vuoi, cambialo.")),
       F.el("p", { classe: "impostazioni-poi" }, "Poi chiudi qui e aprimi dall'icona nuova: il segreto te lo chiedo lì."),
       F.tasto("Continua lo stesso qui", { tipo: "nudo basso", click() { restaQui = true; segreto(posto, ""); } })));
     posto.scrollTop = 0;
@@ -5224,7 +5224,7 @@ try {
 
 /* si parte */
 for (const b of document.querySelectorAll("#barra [data-icona]")) b.prepend(F.icona(b.dataset.icona));
-F.VERSIONE = "66cacfea6b";
+F.VERSIONE = "5946d85860";
 F.parti();
 </script>
 </body>
