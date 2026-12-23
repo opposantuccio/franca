@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-ZxzydvUjsIqFYyPzsRFxfT58nr/JqL9++BjdvzjyhqQ='; style-src 'unsafe-inline'; img-src 'self' blob: data:; media-src blob:; connect-src 'self' https://bomohwqeunebsilvghpk.supabase.co; manifest-src 'self'; worker-src 'self'; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-6SHYXt58VidoK4pFVSnfs0nAjUJbWy3ZtQ+chH0g3hk='; style-src 'unsafe-inline'; img-src 'self' blob: data:; media-src blob:; connect-src 'self' https://bomohwqeunebsilvghpk.supabase.co; manifest-src 'self'; worker-src 'self'; base-uri 'none'; form-action 'none'">
 <title>Franca</title>
 <meta name="description" content="L'assistente personale.">
 <meta name="robots" content="noindex, nofollow">
@@ -2504,6 +2504,7 @@ try {
   const Orecchio = window.SpeechRecognition || window.webkitSpeechRecognition;
   const SORDO = 7000;     // acceso da tanto e non arriva niente
   const VUOTO = 9000;     // ha sentito qualcosa, ma parole non ne arrivano: era rumore
+  const PIANTATO = 5000;  // non si accende e non dice perché: o gli sta chiedendo il permesso, o si è piantato
   const PAUSA = 3000;     // ha finito di parlare, ma col rumore il telefono non se ne accorge
   const LASCIATO = 20000; // nessuno gli dà più retta e il telefono non lo spegne: si taglia
   const TROPPE = 3;
@@ -2543,6 +2544,8 @@ try {
   const lasciaStare = () => F.tasto("Lascia stare", { tipo: "nudo largo", click: () => chiudi() });
   const riprova = (tipo) => F.tasto("Riprova", { tipo, click: () => F.parla() });
   const daTastiera = (tipo) => F.tasto("Usa la tastiera", { tipo, click: () => tastiera("Tocca il microfono sulla tastiera, in basso, e parla.") });
+  /** L'ultima riserva: il tasto a voce sente sempre, ma porta fuori dall'app. Si offre, non ci si va da soli. */
+  const daFuori = () => F.tasto("Parla da Comandi Rapidi", { tipo: "nudo largo", href: F.link.parla(), "data-ponte": true });
   /** La tastiera ha il suo microfono: il nostro si spegne, se no se lo contendono. */
   function tastiera(avviso) { chiudi(); if (acceso) spegni(acceso); F.chat.tastiera(); F.avviso(avviso); }
 
@@ -2553,6 +2556,7 @@ try {
     p.nota.textContent = nota; p.tasti.replaceChildren(...tasti);
   }
   const ascolto = (a) => {
+    clearTimeout(a.guardia);
     mostra("ascolto", "Ti ascolto", a.daSola ? "" : "Parla come al telefono. Quando hai finito, mando io.");
     a.guardia = setTimeout(() => sordo(a), SORDO);
   };
@@ -2619,6 +2623,8 @@ try {
     acceso = a;
     // La prima volta ci mette due o tre secondi, e può chiedere il permesso: lo richiede ogni volta che si riapre l'app.
     if (!usato) mostra("attimo", "Accendo il microfono…", "Se te lo chiede, tocca «Consenti».");
+    // Non si taglia: se il telefono gli sta chiedendo il permesso, il suo «Consenti» deve ancora valere.
+    a.guardia = setTimeout(() => { if (ora === a && !a.aperto) mostra("attimo", "Accendo il microfono…", "Se te lo chiede, tocca «Consenti». Se non succede niente, usa la tastiera.", [annulla(), daTastiera("verde")]); }, PIANTATO);
     try { r.start(); } catch (e) { acceso = null; a.errore = e.name; finito(a); }
   }
 
@@ -2651,7 +2657,7 @@ try {
     vota(a, false); vane++; impara({ sorde: voti.sorde + 1 });
     if (a.ripete || vane >= TROPPE) {
       a.lasciato = setTimeout(() => spegni(a), LASCIATO); // se parla adesso e lo sente, si va avanti lo stesso
-      mostra("muto", "Il microfono si è incantato", "È un difetto dell'iPhone. Usa quello della tastiera, oppure chiudi l'app e riaprila.", [riprova(""), daTastiera("verde"), lasciaStare()]);
+      mostra("muto", "Il microfono si è incantato", "È un difetto dell'iPhone. Usa quello della tastiera, oppure chiudi l'app e riaprila.", [riprova(""), daTastiera("verde"), daFuori(), lasciaStare()]);
       return;
     }
     const b = ora = { testo: "", ripete: true };
@@ -5586,7 +5592,7 @@ try {
 
 /* si parte */
 for (const b of document.querySelectorAll("#barra [data-icona]")) b.prepend(F.icona(b.dataset.icona));
-F.VERSIONE = "62e3696506";
+F.VERSIONE = "98de4f26eb";
 F.parti();
 </script>
 </body>
