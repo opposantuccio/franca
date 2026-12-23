@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-6SHYXt58VidoK4pFVSnfs0nAjUJbWy3ZtQ+chH0g3hk='; style-src 'unsafe-inline'; img-src 'self' blob: data:; media-src blob:; connect-src 'self' https://bomohwqeunebsilvghpk.supabase.co; manifest-src 'self'; worker-src 'self'; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-61wjRTOQnliTLuzglTeOgFGzSt1IensbXkRosokMGDs='; style-src 'unsafe-inline'; img-src 'self' blob: data:; media-src blob:; connect-src 'self' https://bomohwqeunebsilvghpk.supabase.co; manifest-src 'self'; worker-src 'self'; base-uri 'none'; form-action 'none'">
 <title>Franca</title>
 <meta name="description" content="L'assistente personale.">
 <meta name="robots" content="noindex, nofollow">
@@ -859,6 +859,7 @@ html[data-sfondo="carta"], html[data-sfondo="netta"] { background: var(--cielo) 
 /* voce.js: quando ascolta, il pannello prende il posto della riga per scrivere e della
    barra. Sopra resta la conversazione. Solo le variabili dei colori: gli sfondi sono cinque. */
 body.ascolta #scrittura-posto, body.ascolta #barra { display: none; }
+body.appena :is(#scrittura-posto, #barra) { pointer-events: none; }
 body.ascolta #avvisi { bottom: auto !important; top: calc(var(--su) + .75rem); }
 
 #voce-posto {
@@ -1382,7 +1383,7 @@ try {
   "use strict";
   const F = (window.F = window.F || {});
   F.schermi = F.schermi || {};
-  F.stato = { token: "", nome: "Franca", capo: "", comando: "Franca", attivita: [], avvisi: null /* finché «oggi» non lo dice, non si sa */, primaVolta: false, inVolo: false, ascolta: false };
+  F.stato = { token: "", nome: "Franca", capo: "", comando: "Franca", attivita: [], avvisi: null /* finché «oggi» non lo dice, non si sa */, primaVolta: false, sceglie: 0 /* quando ha aperto la scelta delle foto */, inVolo: false, ascolta: false };
 
   // La pagina sta su GitHub, il server su Supabase (che l'HTML non lo serve).
   // L'indirizzo non è un segreto: senza il segreto risponde 401 a chiunque.
@@ -1583,6 +1584,7 @@ try {
   /** La riga in basso. annulla: {mossa} o {gruppo} mette il tasto «Annulla» per dieci secondi. */
   F.avviso = function (testo, { annulla, guaio = false, tasto } = {}) {
     const posto = document.getElementById("avvisi");
+    for (const a of [...posto.children]) if (a.textContent === testo) a.remove(); // lo stesso due volte copre soltanto (quelli con un tasto hanno anche la sua scritta, e restano)
     while (posto.children.length > 1) posto.firstChild.remove();
     const via = () => { clearTimeout(sveglia); n.remove(); };
     const n = F.el("div", { classe: "avviso" + (guaio ? " guaio" : ""), role: guaio ? "alert" : "status" }, F.el("span", testo),
@@ -1973,7 +1975,7 @@ try {
     if (solo) {
       const che = c.detta ? "" : dettaglio(a.tipo === "timer" ? (a.minuti ? F.plurale(a.minuti, "minuto", "minuti") : "") : a.titolo, a.inizio && quando(a.inizio), a.tipo === "nota" && note);
       // Senza il numero del turno il tasto non saprebbe cosa ritirare.
-      if (!c.turno) return [che, F.el("p", { classe: "nota-piccola" }, `Per questo serve il tasto «${F.stato.comando}»: diglielo a voce.`)];
+      if (!c.turno) return [che, F.el("p", { classe: "nota-piccola" }, `Questo da qui adesso non parte: ridillo a «Ehi Siri, ${F.stato.comando}».`)];
       return [che, F.tasto(solo[0], { tipo: "verde largo", icona: solo[1], href: F.link.tasto(`T${c.turno}.${c.i}`), "data-ponte": true })];
     }
     if (a.tipo === "chiama") {
@@ -2045,8 +2047,8 @@ try {
   const butta = (inizio) => cassetto("readwrite", (c) => c.delete(sotto(inizio))).catch(() => {});
   const metti = (inizio, cose) => cassetto("readwrite", (c) => { c.delete(sotto(inizio)); cose.forEach((x, n) => c.put(x, inizio + n)); }).catch(() => {});
   // Nel cassetto vanno i byte e non i Blob: su iPhone un Blob riletto a volte è vuoto.
-  const daTenere = async (f) => ({ nome: f.nome, tipo: f.tipo, largo: f.largo, alto: f.alto, dati: await f.blob.arrayBuffer(), mini: f.mini ? await f.mini.arrayBuffer() : null });
-  const daMandare = (x) => ({ nome: x.nome, tipo: x.tipo, largo: x.largo, alto: x.alto, blob: new Blob([x.dati], { type: x.tipo }), mini: x.mini ? new Blob([x.mini], { type: "image/jpeg" }) : null });
+  const daTenere = async (f) => ({ nome: f.nome, quando: f.quando, tipo: f.tipo, largo: f.largo, alto: f.alto, dati: await f.blob.arrayBuffer(), mini: f.mini ? await f.mini.arrayBuffer() : null });
+  const daMandare = (x) => ({ nome: x.nome, quando: x.quando || 0, tipo: x.tipo, largo: x.largo, alto: x.alto, blob: new Blob([x.dati], { type: x.tipo }), mini: x.mini ? new Blob([x.mini], { type: "image/jpeg" }) : null });
 
   /** Le miniature di un messaggio: [{nome, url, largo, alto}]. Un PDF ha solo il nome. */
   async function fotoDi(giro) {
@@ -2071,7 +2073,7 @@ try {
   }
   /** Un file scelto → {nome, tipo, blob, mini, largo, alto}. Lancia F.Guaio con la frase da mostrare. */
   async function prepara(file) {
-    const primi = String.fromCharCode(...new Uint8Array(await file.slice(0, 5).arrayBuffer()));
+    const primi = await file.slice(0, 5).arrayBuffer().then((b) => String.fromCharCode(...new Uint8Array(b)), () => ""); // se non si legge lo dice sotto, in italiano
     if (primi === "%PDF-") {
       if (file.size > MASSIMO) throw new F.Guaio(`«${file.name}» è troppo pesante per me. Fammi la foto delle pagine che contano.`);
       return { nome: file.name || "foglio.pdf", tipo: "application/pdf", blob: file.type === "application/pdf" ? file : new Blob([file], { type: "application/pdf" }), mini: null };
@@ -2159,7 +2161,8 @@ try {
     await Promise.all(senza.map(async (s) => foto.set(s.giro, await F.invio.fotoDi(s.giro))));
     for (const s of nuovi) {
       scambi.set(chiave(s), s);
-      if (s.stato === "fatto" && partenze.has(s.giro)) arrivata(s.giro);
+      const p = s.stato === "fatto" && partenze.get(s.giro);
+      if (p) { arrivata(s.giro); setTimeout(() => { leggila(p, s.risposto); aggiornate(s.registrato); }); } // prima si disegna, poi si legge
     }
   }
   function ricorda() {
@@ -2183,19 +2186,20 @@ try {
     }
     leggendo = null;
     disponi();
+    for (const p of partenze.values()) dillo(p);
   })();
   const pensaAncora = (giro) => { const s = scambi.get(giro); return s?.stato === "incorso" && fresco(s.quando); };
 
   async function primaDi(tasto) {
     tasto.disabled = true;
-    try { await prendi(await F.rete("scambi", { quanti: QUANTI, prima: Math.min(...numeri()) }), { vecchi: true }); } catch (e) { F.avviso(e.message, { guaio: true }); tasto.disabled = false; return; }
+    try { await prendi(await F.rete("scambi", { quanti: QUANTI, prima: Math.min(...numeri()) }), { vecchi: true }); } catch (e) { F.avviso(e.message, { guaio: true }); return; } finally { tasto.disabled = false; }
     const casa = $("conversazione"), sotto = casa.scrollHeight - casa.scrollTop;
     disponi();
     casa.scrollTop = casa.scrollHeight - sotto; // quello che stava leggendo non si muove
   }
 
   // ---------------------------------------------------------------- le partenze
-  const tieniPartenze = () => F.tieni("partenze", [...partenze.values()].map(({ giro, testo, quando, partito, quante, frase, sicuro }) => ({ giro, testo, quando, partito, quante, frase, sicuro })));
+  const tieniPartenze = () => F.tieni("partenze", [...partenze.values()].map(({ giro, testo, quando, partito, quante, frase, sicuro, interrotta }) => ({ giro, testo, quando, partito, quante, frase, sicuro, interrotta })));
   const NON_SO = "Non so se è arrivato. Tocca «Riprova»: se c'era già, non lo segno due volte.";
   for (const p of F.ritrova("partenze", [])) partenze.set(p.giro, { ...p, stato: "guaio", frase: p.frase || NON_SO });
 
@@ -2206,22 +2210,56 @@ try {
     Promise.resolve(p.messe).then(() => F.invio.arrivato(giro)); // prima finisce di metterle da parte, poi le butta
   }
 
+  const ROTTA = "Una foto non si è aperta, e così non l'ho mandato. Rifalla, oppure mandalo senza.";
+  /**
+   * Le foto del messaggio: aspetta che siano pronte, e ne lascia una copia sul telefono finché non è arrivato.
+   * Se non si può mandare torna la frase che dice perché.
+   */
+  async function pronte(p, altre = []) {
+    // L'app si era chiusa: si riprendono dal telefono.
+    if (!p.file) Object.assign(p, { file: p.quante > altre.length ? await F.invio.fileDi(p.giro) : [], messe: Promise.resolve() });
+    if (altre.length > 0) { Object.assign(p, { file: [...p.file, ...altre], messe: null }); foto.delete(p.giro); }
+    if (p.file.length > 0 && !p.messe) {
+      const erano = p.file.length; await fila; // si contano prima: chi aspetta per secondo le troverebbe già tolte
+      if (partenze.get(p.giro) !== p) return ""; // intanto l'ha tolto, o ripreso per correggerlo
+      const buone = p.file.filter((x) => x.blob), rotte = buone.length < erano;
+      Object.assign(p, { file: buone, quante: buone.length, messe: F.invio.conserva(p.giro, buone).catch(() => {}) });
+      if (!foto.has(p.giro)) foto.set(p.giro, buone.map(({ nome, url, mini, largo, alto }) => ({ nome, url: url || vedi(mini), largo, alto })));
+      tieniPartenze(); disponi();
+      if (rotte) { p.interrotta = true; return ROTTA; }
+    }
+    if (p.file.length < p.quante) { Object.assign(p, { quante: p.file.length, interrotta: true }); return "Le foto non le trovo più su questo telefono. Rimettile, oppure mandalo senza."; }
+    return F.invio.troppo(p.file);
+  }
+  /** Non parte da solo: resta nella chat, e decide lui se mandarlo. */
+  function trattieni(p, frase, sicuro = false) {
+    partenze.set(p.giro, Object.assign(p, { stato: "guaio", interrotta: true, frase, sicuro, da: Date.now() }));
+    tieniPartenze(); inFondo = true; disponi(); pronte(p);
+  }
+
+  /** Gliel'ha detto a voce: a voce gli si risponde, se l'ha chiesto adesso ed è ancora qui a sentire. */
+  const aVoce = (p, testo, leggi) => { if (p.voce && Date.now() - p.da < 180000 && document.body.dataset.schermo === "chat" && !document.hidden) F.voce.rispondi(testo, leggi); };
+  const leggila = (p, risposta) => aVoce(p, risposta, (dopo) => nodi.get(p.giro)?.nodo.querySelector(".chat-voce")?.leggi(dopo));
+  /** Non è partito, e chi parla non guarda lo schermo: lo deve sentire. Una volta sola, e non se lei ci sta ancora pensando. */
+  const dillo = (p) => { if (p.avvisato || p.stato !== "guaio" || pensaAncora(p.giro)) return; p.avvisato = true; aVoce(p, p.frase, () => F.leggimelo(p.frase)); };
+  /** Può essere già andato a controllare nei Tavoli, o nella spesa. */
+  const aggiornate = (registrato) => { if (registrato?.length) F.cambiato(registrato.map((x) => x.libro)); };
+
   async function spedisci(p) {
     if (F.stato.inVolo) { F.avviso("Un momento, finisco l'altra."); return; }
     F.stato.inVolo = true;
-    Object.assign(p, { stato: "mando", frase: "", sicuro: false, da: Date.now(), partito: F.data.adesso(), basta: new AbortController() });
+    // «Mandalo»: con lui vanno le foto che aveva in tavola quando l'ha detto, o che ha appena rifatto.
+    const altre = p.interrotta ? prese((x) => Math.abs((p.da || new Date(p.quando)) - x.quando) < MEZZORA) : [];
+    Object.assign(p, { stato: "mando", frase: "", sicuro: false, interrotta: false, avvisato: false, da: Date.now(), partito: F.data.adesso(), basta: new AbortController(), quante: p.quante + altre.length });
     partenze.set(p.giro, p); tieniPartenze(); inFondo = true; disponi(); accendi();
-    if (!p.file) p.file = p.quante ? await F.invio.fileDi(p.giro) : [];
-    const persi = p.file.length < p.quante;
-    const r = persi ? { stato: 400, frase: "Le foto non le trovo più su questo telefono. Rimettile e rimandalo." } : await F.invio.manda(p);
+    const manca = await pronte(p, altre), r = manca ? { stato: 400, frase: manca } : await F.invio.manda(p);
     F.stato.inVolo = false; accendi();
     if (partenze.get(p.giro) !== p) return; // la risposta l'ha già trovata la rilettura
     if (r.dati) {
       const { risposta, azioni, registrato, turno } = r.dati;
       scambi.set(p.giro, { id: turno || 0, giro: p.giro, quando: p.partito, canale: "app", foto: p.quante, detto: p.testo, risposto: risposta, stato: "fatto", azioni: azioni || [], registrato: registrato || [], esito: "" });
       arrivata(p.giro); ricorda(); disponi(); mostraRisposta(p.giro);
-      // Gliel'ha detto a voce: a voce gli si risponde, se è ancora qui a sentire.
-      if (p.voce && document.body.dataset.schermo === "chat" && !document.hidden) F.voce.rispondi(risposta, (dopo) => nodi.get(p.giro)?.nodo.querySelector(".chat-voce")?.leggi(dopo));
+      leggila(p, risposta); aggiornate(registrato);
       // Può avere appena cambiato nome, raccontato di un locale, o toccato la spesa: in alto e in basso si legge il vero.
       F.rete("oggi").then(F.presentati).catch(() => {});
       return;
@@ -2229,8 +2267,8 @@ try {
     // «sicuro» = il server ha detto di no con parole sue: non ha segnato niente, e si può riscrivere da capo.
     Object.assign(p, r.stato === 409 ? { stato: "aspetto" } : { stato: "guaio", frase: r.frase, sicuro: r.stato > 0 });
     tieniPartenze(); disponi();
-    // Se è caduta la linea a metà può averlo ricevuto lo stesso: si va a vedere.
-    if (r.stato === 0 && navigator.onLine !== false) setTimeout(rileggi, 2500);
+    // Se è caduta la linea a metà può averlo ricevuto lo stesso: si va a vedere, e solo dopo glielo si dice.
+    if (r.stato === 0 && navigator.onLine !== false) setTimeout(rileggi, 2500); else dillo(p);
   }
   function togli(p) {
     partenze.delete(p.giro); tieniPartenze(); F.invio.arrivato(p.giro);
@@ -2239,11 +2277,13 @@ try {
   }
   /** Torna tutto nella riga, per cambiarlo: sarà un messaggio nuovo. */
   async function correggi(p) {
-    const file = p.file || await F.invio.fileDi(p.giro);
+    const file = (p.file || await F.invio.fileDi(p.giro)).filter((f) => !f.rotta);
+    if (partenze.get(p.giro) !== p) return; // due tocchi di fila
     togli(p);
     scriviNellaRiga(p.testo);
-    for (const f of file) if (allegati.length < F.invio.QUANTE) allegati.push({ ...f, url: f.mini ? URL.createObjectURL(f.mini) : "" });
-    disegnaAllegati(); F.invio.tieniBozza(allegati.filter((x) => x.blob));
+    // Proprio quelle, non una copia: se si stanno ancora preparando, finiscono lì. Tutte, anche se diventano troppe: quale togliere lo sceglie lui.
+    for (const f of file) allegati.push(Object.assign(f, { quando: Date.now(), url: f.url || vedi(f.mini) }));
+    disegnaAllegati(); tieniVassoio();
   }
 
   // ---------------------------------------------------------------- disegnare la conversazione
@@ -2264,9 +2304,10 @@ try {
 
   function disponi() {
     const casa = $("conversazione"), tutte = viste(), voluti = [];
-    clearTimeout(polso);
-    // Qualcuno sta aspettando una risposta che non passa di qui: si va a vedere ogni tre secondi.
-    if (document.body.dataset.schermo === "chat" && !document.hidden && tutte.some((v) => v.stato === "pensa" && partenze.get(v.giro)?.stato !== "mando")) polso = setTimeout(rileggi, 3000);
+    clearTimeout(polso); segnala();
+    // Qualcuno sta aspettando una risposta che non passa di qui: si va a vedere ogni tre secondi. Un messaggio suo, da qualunque schermata.
+    const davanti = document.body.dataset.schermo === "chat";
+    if (!document.hidden && tutte.some((v) => v.stato === "pensa" && (davanti || partenze.has(v.giro)) && partenze.get(v.giro)?.stato !== "mando")) polso = setTimeout(rileggi, 3000);
     if (tutte.length === 0) { nodi.clear(); casa.replaceChildren(letto || !guaio ? (letto ? benvenuto() : F.el("div", { classe: "pila" }, F.attesa(2))) : F.vuoto({ titolo: "La chat non si è caricata", testo: guaio, tasto: F.tasto("Riprova", { icona: "ripeti", click: rileggi }) })); return; }
     if (altri) voluti.push(nodi.get("prima")?.nodo || nuovoNodo("prima", F.tasto("Messaggi di prima", { tipo: "nudo basso", click: (e) => primaDi(e.currentTarget) })));
     let giorno = "";
@@ -2283,7 +2324,11 @@ try {
     while (posto) { const via = posto; posto = posto.nextSibling; via.remove(); }
     if (inFondo) casa.scrollTop = casa.scrollHeight;
   }
-  function nuovoNodo(k, nodo, firma = "", nuova = false) { if (k === "prima") nodo.disabled = false; if (nuova) nodo.classList.add("nuova"); nodi.set(k, { firma, nodo }); return nodo; }
+  function nuovoNodo(k, nodo, firma = "", nuova = false) { if (nuova) nodo.classList.add("nuova"); nodi.set(k, { firma, nodo }); return nodo; }
+  /** I messaggi suoi che non sono partiti si vedono sulla barra, da qualunque schermata. */
+  const segnala = () => F.pallino("chat", [...partenze.values()].filter((p) => p.stato === "guaio" && !pensaAncora(p.giro)).length, "messaggio fermo", "messaggi fermi");
+  /** Appena aperta l'app: ne ha lasciato uno a metà? Può essere arrivato lo stesso, e si va a vedere. */
+  const apertura = () => { if (partenze.size > 0) { segnala(); rileggi(); } };
 
   function scambio(v) {
     const p = partenze.get(v.giro);
@@ -2294,11 +2339,12 @@ try {
     return F.el("div", { classe: "chat-scambio" }, suo, v.risposto && F.render.bolla("lei", F.render.componi(v.risposto), F.render.altoparlante(v.risposto)), seguito(v));
   }
   function tastiDelGuaio(v, p) {
-    if (p) return F.el("div", { classe: "tasti" }, F.tasto("Riprova", { tipo: "basso", icona: "ripeti", click: () => spedisci(p) }),
+    if (p) return F.el("div", { classe: "tasti" }, F.tasto(p.interrotta ? "Mandalo" : "Riprova", { tipo: "basso", icona: p.interrotta ? "manda" : "ripeti", click: () => spedisci(p) }),
       p.sicuro ? F.tasto("Correggi", { tipo: "basso", icona: "matita", click: () => correggi(p) }) : F.tasto("Togli", { tipo: "nudo basso", click: () => togli(p) }));
     // Un guaio di cui sul telefono non c'è più traccia: si può ridire, se era solo testo.
     if (v.canale !== "app" || v.foto > 0 || !v.giro || !v.detto) return null;
-    return F.tasto("Riprova", { tipo: "basso", icona: "ripeti", click: () => spedisci({ giro: v.giro, testo: v.detto, quando: F.data.adesso(), quante: 0, file: [] }) });
+    // Con l'ora di allora: il «domani» di ieri è oggi.
+    return F.tasto("Riprova", { tipo: "basso", icona: "ripeti", click: () => spedisci({ giro: v.giro, testo: v.detto, quando: v.quando, quante: 0, file: [] }) });
   }
 
   // ---------------------------------------------------------------- le cose segnate e i tasti
@@ -2364,17 +2410,22 @@ try {
 
   // ---------------------------------------------------------------- la riga per scrivere
   let campo, manda, vassoio, scegli;
-  const allegati = []; // {nome, tipo, blob, mini, url}; senza blob = si sta preparando
-  const scegliFile = () => scegli.click();
+  let toccata = 0; // l'ultima volta che nella riga è cambiato qualcosa
+  let rotta = 0;   // l'ultima volta che una foto non si è aperta
+  const ADESSO = 120000, MEZZORA = 1800000;
+  const allegati = []; // {nome, quando (l'ha messa), tipo, blob, mini, url}; senza blob = si sta preparando
+  const tieniRiga = () => F.tieni("bozza", campo.value || null), tieniVassoio = () => F.invio.tieniBozza(allegati.filter((x) => x.blob));
+  // Se lei finisce di leggere mentre sceglie la foto, il microfono non si riapre. E finché sceglie, l'app non si ricarica.
+  const scegliFile = () => { F.zitta(); F.stato.sceglie = Date.now(); scegli.click(); };
 
   function costruisci() {
     campo = F.el("textarea", { id: "testo", rows: "1", placeholder: "Scrivi a " + F.stato.nome, "aria-label": "Scrivi qui", autocapitalize: "sentences", enterkeyhint: "enter", valore: F.ritrova("bozza"),
-      su_input: () => { F.tieni("bozza", campo.value); cresci(); accendi(); },
+      su_input: () => { toccata = Date.now(); tieniRiga(); cresci(); accendi(); },
       // Col telefono Invio va a capo; con una tastiera vera manda.
       su_keydown: (e) => { if (e.key === "Enter" && !e.shiftKey && !e.isComposing && matchMedia("(hover: hover) and (pointer: fine)").matches) { e.preventDefault(); parti(); } },
       su_paste: (e) => { const f = [...(e.clipboardData?.files || [])]; if (f.length) { e.preventDefault(); aggiungi(f); } },
     });
-    scegli = F.el("input", { type: "file", accept: "image/*,application/pdf", multiple: true, hidden: true, su_change: () => { aggiungi([...scegli.files]); scegli.value = ""; } });
+    scegli = F.el("input", { type: "file", accept: "image/*,application/pdf", multiple: true, hidden: true, su_cancel: () => { F.stato.sceglie = 0; }, su_change: () => { aggiungi([...scegli.files]); scegli.value = ""; } });
     vassoio = F.el("div", { classe: "chat-vassoio", hidden: true });
     // Con la riga vuota non c'è niente da mandare: lo stesso tasto ascolta.
     manda = F.el("button", { classe: "chat-manda", type: "button", click: () => vuota() ? F.parla() : parti() });
@@ -2385,15 +2436,20 @@ try {
     // Si apre la tastiera o il campo cresce: l'ultimo messaggio resta in vista.
     let alta = casa.clientHeight;
     new ResizeObserver(() => { const era = inFondo; if (casa.clientHeight !== alta) { alta = casa.clientHeight; if (era) casa.scrollTop = casa.scrollHeight; } }).observe(casa);
-    casa.addEventListener("click", (e) => { if (e.target.closest("[data-ponte]")) dalTasto = true; });
-    // Torna dal tasto: l'esito arriva un attimo dopo di lui.
-    document.addEventListener("visibilitychange", () => { if (document.hidden || !F.stato.token || document.body.dataset.schermo !== "chat") return; if (dalTasto) { dalTasto = false; rileggi(); setTimeout(rileggi, 3500); } else disponi(); });
-    window.addEventListener("online", () => { if (document.body.dataset.schermo === "chat") rileggi(); });
+    $("s-chat").addEventListener("click", (e) => { if (e.target.closest("[data-ponte]")) dalTasto = true; }); // anche dal pannello che ascolta
     for (const p of partenze.values()) if (p.quante && !foto.has(p.giro)) F.invio.fotoDi(p.giro).then((f) => { foto.set(p.giro, f); disponi(); });
-    F.invio.ritrovaBozza().then((file) => { if (file.length && !allegati.length) { for (const f of file) allegati.push({ ...f, url: f.mini ? URL.createObjectURL(f.mini) : "" }); disegnaAllegati(); } });
+    F.invio.ritrovaBozza().then((file) => { if (file.length && !allegati.length) { for (const f of file) allegati.push({ ...f, url: vedi(f.mini) }); disegnaAllegati(); } });
   }
   const cresci = () => { campo.style.height = "auto"; campo.style.height = campo.scrollHeight + 2 + "px"; };
   const vuota = () => campo.value.trim() === "" && allegati.length === 0;
+  const vedi = (mini) => mini ? URL.createObjectURL(mini) : "";
+  /** Toglie dalla tavola le foto che partono, e le dà. */
+  function prese(quali) {
+    const file = allegati.filter(quali);
+    for (const x of file) allegati.splice(allegati.indexOf(x), 1);
+    if (file.length > 0) { disegnaAllegati(); tieniVassoio(); }
+    return file;
+  }
   const accendi = () => {
     if (!manda) return;
     const fa = vuota() ? "Parla" : "Manda";
@@ -2405,22 +2461,23 @@ try {
   function scriviNellaRiga(testo, cambia = false) {
     const prima = campo.value.trim();
     campo.value = !prima || cambia || prima === testo ? testo : prima + "\n" + testo;
-    F.tieni("bozza", campo.value); cresci(); accendi();
+    toccata = Date.now(); tieniRiga(); cresci(); accendi();
     campo.focus({ preventScroll: true }); campo.setSelectionRange(campo.value.length, campo.value.length);
   }
 
   function aggiungi(file) {
-    const posto = F.invio.QUANTE - allegati.length;
+    const posto = F.invio.QUANTE - allegati.length, scelta = F.stato.sceglie;
     if (file.length > posto) F.avviso(`Ne leggo ${F.invio.QUANTE} per volta: ${posto > 0 ? "ho tenuto le prime" : "togline qualcuna, o manda queste"}.`, { guaio: true });
     for (const f of file.slice(0, Math.max(0, posto))) {
-      const x = { nome: f.name }; allegati.push(x);
+      const x = { nome: f.name, quando: Date.now() }; allegati.push(x);
       // Una alla volta: sei foto da 48 megapixel aperte insieme fanno chiudere l'app.
       fila = fila.then(async () => {
-        try { Object.assign(x, await F.invio.prepara(f)); x.url = x.mini ? URL.createObjectURL(x.mini) : ""; } catch (e) { const i = allegati.indexOf(x); if (i >= 0) allegati.splice(i, 1); F.avviso(e.message, { guaio: true }); }
-        disegnaAllegati(); F.invio.tieniBozza(allegati.filter((y) => y.blob));
+        try { Object.assign(x, await F.invio.prepara(f)); x.url = vedi(x.mini); } catch (e) { x.rotta = true; rotta = Date.now(); const i = allegati.indexOf(x); if (i >= 0) allegati.splice(i, 1); F.avviso(e.message, { guaio: true }); }
+        disegnaAllegati(); tieniVassoio();
         if (allegati.every((y) => y.blob)) { const t = F.invio.troppo(allegati); if (t) F.avviso(t, { guaio: true }); }
       });
     }
+    fila = fila.then(() => { if (F.stato.sceglie === scelta) F.stato.sceglie = 0; }); // pronte e messe da parte: si ritroverebbero. Se intanto ne sceglie un'altra, no
     disegnaAllegati();
   }
   let fila = Promise.resolve();
@@ -2428,32 +2485,41 @@ try {
     vassoio.hidden = allegati.length === 0;
     vassoio.replaceChildren(...allegati.map((x) => F.el("div", { classe: "chat-allegato" },
       x.url ? F.el("img", { src: x.url, alt: "Foto da mandare" }) : F.el("div", { classe: "chat-foglio" + (x.blob ? "" : " attesa") }, x.blob && F.icona("documento"), x.blob && F.el("span", x.nome)),
-      F.el("button", { type: "button", "aria-label": x.url ? "Togli la foto" : "Togli " + (x.nome || "il file"), click: () => { allegati.splice(allegati.indexOf(x), 1); disegnaAllegati(); F.invio.tieniBozza(allegati.filter((y) => y.blob)); } }, "Togli"))));
+      F.el("button", { type: "button", "aria-label": x.url ? "Togli la foto" : "Togli " + (x.nome || "il file"), click: () => { allegati.splice(allegati.indexOf(x), 1); disegnaAllegati(); tieniVassoio(); } }, "Togli"))));
     accendi();
   }
 
-  /** Il tasto Manda. `voce`: gliel'ha detto, e la risposta gli va letta. */
-  function parti(voce = false) {
+  const nuova = (testo, file, voce = false) => ({ giro: F.invio.nuovoGiro(), testo, quando: F.data.adesso(), quante: file.length, file, voce });
+  /** Il tasto Manda: quello che ha scritto, e le foto. */
+  function parti() {
     if (manda.disabled || vuota()) return;
-    const testo = campo.value.trim(), file = allegati.slice(), t = F.invio.troppo(file);
+    const testo = campo.value.trim(), t = F.invio.troppo(allegati);
     if (t) { F.avviso(t, { guaio: true }); return; }
     if (testo.length > TESTO_MASSIMO) { F.avviso("È troppo lungo per una volta sola: mandamelo in due pezzi.", { guaio: true }); return; }
-    parteDa(testo, file, voce);
-    allegati.length = 0; campo.value = ""; F.tieni("bozza", null); F.invio.tieniBozza([]);
-    disegnaAllegati(); cresci(); campo.blur(); // giù la tastiera: la risposta si legge a schermo intero
+    spedisci(nuova(testo, allegati.splice(0)));
+    campo.value = ""; tieniRiga();
+    disegnaAllegati(); tieniVassoio(); cresci(); campo.blur(); // giù la tastiera: la risposta si legge a schermo intero
   }
-  function parteDa(testo, file, voce = false) {
-    const giro = F.invio.nuovoGiro(); let messe;
-    if (file.length) { foto.set(giro, file.map(({ nome, url, largo, alto }) => ({ nome, url, largo, alto }))); messe = F.invio.conserva(giro, file).catch(() => {}); }
-    spedisci({ giro, testo, quando: F.data.adesso(), quante: file.length, file, messe, voce });
+  /**
+   * Quello che dice a voce è un messaggio per conto suo. La riga non la tocca: il pannello che ascolta la copre, e una
+   * bozza di ieri, o un esempio toccato per curiosità, segnerebbe un tavolo che non ha chiesto nessuno. Solo se finisce
+   * coi due punti stava aspettando il resto: «Ho un'idea, dimmi la verità:».
+   * Le foto partono con lui se le ha messe da poco: scattata la fattura, può averlo fermato una telefonata. Se l'hanno
+   * interrotto restano in tavola: vanno con «Mandalo», o con la frase se la ridice da capo.
+   * `da` = da quando lo ascoltava. `fermo` = perché non può partire da solo.
+   */
+  function detto(testo, da, fermo = "") {
+    const riga = campo.value.trim();
+    if (riga.endsWith(":") && Date.now() - toccata < ADESSO) { testo = `${riga} ${testo}`; campo.value = ""; tieniRiga(); cresci(); }
+    const p = nuova(testo, fermo ? [] : prese((x) => Date.now() - x.quando < MEZZORA), true);
+    if (fermo) { trattieni(p, fermo); return; }
+    if (allegati.length > 0) F.avviso("Quello che avevi aggiunto prima è ancora qui: non l'ho mandato.");
+    if (rotta > da) trattieni(p, ROTTA, true); else if (F.stato.inVolo) trattieni(p, "Stavo finendo l'altro: questo non l'ho ancora mandato."); else { spedisci(p); return; }
+    dillo(p);
   }
-  /** Quello che ha detto a voce: parte subito, con le foto già messe e quello che c'era nella riga. */
-  function detto(testo) {
-    const prima = campo.value.trim();
-    campo.value = prima ? prima + "\n" + testo : testo;
-    F.tieni("bozza", campo.value); cresci(); accendi();
-    if (manda.disabled) F.avviso("Un momento. Quello che hai detto è scritto qui: mandalo appena ho finito."); else parti(true);
-  }
+  /** L'ha interrotto una telefonata, o un'altra schermata: quello che aveva già detto resta qui. */
+  const interrotto = (testo) => detto(testo, 0, "Ci siamo interrotti: questo non l'ho ancora preso.");
+
   /** La strada che funziona sempre: la tastiera, che ha il suo microfono. Dentro un tocco, se no non si apre. */
   function tastiera() {
     campo.placeholder = "Parla dalla tastiera"; // più lunga di così esce tagliata
@@ -2474,10 +2540,17 @@ try {
       if (!testo) return;
       // Si usa una volta sola: tornando indietro, o ridisegnando, non deve ripartire.
       delete parametri.testo; delete parametri.manda; history.replaceState({ nome: "chat", parametri: {} }, "", "#chat");
-      if (subito && !F.stato.inVolo) parteDa(String(testo), []); else scriviNellaRiga(String(testo));
+      if (subito && !F.stato.inVolo) spedisci(nuova(String(testo), [])); else scriviNellaRiga(String(testo));
     },
   };
-  F.chat = { rileggi, detto, tastiera };
+  document.addEventListener("visibilitychange", () => {
+    if (document.hidden || !F.stato.token) return;
+    const davanti = document.body.dataset.schermo === "chat";
+    if (davanti && dalTasto) { dalTasto = false; rileggi(); setTimeout(rileggi, 3500); } // torna dal tasto: l'esito arriva un attimo dopo di lui
+    else if (davanti || partenze.size > 0) disponi(); // col telefono bloccato aveva smesso di guardare se era arrivata la risposta
+  });
+  window.addEventListener("online", () => { if (F.stato.token && document.body.dataset.schermo === "chat") rileggi(); });
+  F.chat = { rileggi, detto, interrotto, tastiera, apertura };
 })();
 } catch (e) { console.error("pezzo chat.js", e); }
 
@@ -2498,30 +2571,41 @@ try {
 // lui deve solo ripetere. Dopo tre volte di fila «Parla» apre la tastiera, che sente sempre.
 // La sordità passa da sola se il microfono resta spento un paio di minuti: poi si riprova.
 // Mentre lei parla il microfono non sente, e getUserMedia lo peggiora: non usarlo.
+// Sordo e zitto si somigliano: in tutti e due i casi non arriva niente. Solo del primo ascolto
+// da quando ha aperto l'app ci si fida: lì se tace è lui che ci pensa, e non si taglia.
 (function () {
   "use strict";
   const F = window.F, posto = document.getElementById("voce-posto");
   const Orecchio = window.SpeechRecognition || window.webkitSpeechRecognition;
   const SORDO = 7000;     // acceso da tanto e non arriva niente
+  const RIPRESO = 4000;   // lo stesso, ma aveva annullato e ci riprova: se era sordo, i sette secondi ripartirebbero ogni volta
+  const PENSA = 10000;    // lo stesso, al primo ascolto: sente di sicuro
   const VUOTO = 9000;     // ha sentito qualcosa, ma parole non ne arrivano: era rumore
   const PIANTATO = 5000;  // non si accende e non dice perché: o gli sta chiedendo il permesso, o si è piantato
   const PAUSA = 3000;     // ha finito di parlare, ma col rumore il telefono non se ne accorge
+  const ATTIMO = 700;     // ha toccato «Manda»: le ultime parole stanno ancora arrivando
   const LASCIATO = 20000; // nessuno gli dà più retta e il telefono non lo spegne: si taglia
   const TROPPE = 3;
   const RIPOSO = 120000;
 
+  // Ricaricare la pagina non guarisce il microfono: se in questa apertura aveva già ascoltato, il primo non è il primo.
+  let maiAcceso = true;
+  try { maiAcceso = sessionStorage.getItem("ascoltato") === null; } catch { /* non lo so: si prova */ }
+
   let ora = null;      // l'ascolto che sta sullo schermo
   let acceso = null;   // quello col microfono ancora aperto: può essere già stato annullato
   let usato = false;   // da quando ha aperto l'app il microfono si è già acceso una volta
-  let spento = 0;      // quando si è spento l'ultima volta
-  const riposato = () => performance.now() - spento > RIPOSO;
+  let spento = 0;      // quando si è spento l'ultima volta. Con l'orologio vero: l'altro si ferma mentre il telefono dorme
+  const riposato = () => Date.now() - spento > RIPOSO;
 
   // ---------------------------------------------------------------- cosa funziona su questo telefono
   // Quando cambia iOS si riparte da capo: il difetto può non esserci più.
-  const nuovi = { telefono: navigator.userAgent, liscio: 0.6, scossa: 0.5, sorde: 0 };
+  // «sentite» e «mute» contano soltanto: si leggono in fondo alle Impostazioni, per capire da lontano come va.
+  const nuovi = { telefono: navigator.userAgent, liscio: 0.6, scossa: 0.5, sorde: 0, sentite: 0, mute: 0 };
   let voti = { ...nuovi, ...F.ritrova("orecchio", {}) };
   if (voti.telefono !== nuovi.telefono) voti = nuovi;
   const impara = (x) => { voti = { ...voti, ...x }; F.tieni("orecchio", voti); };
+  const imparato = () => Math.max(voti.liscio, voti.scossa) > 0.6; // un modo ha già funzionato
   // Quante volte di fila era sordo. Se non sente mai, nemmeno riaprendo l'app, si prova una volta sola e poi la tastiera.
   let vane = voti.sorde >= 6 ? TROPPE - 1 : 0;
   /** Se l'ha svegliato così, sentiva? La prima volta, e dopo un bel riposo, sente comunque: non fa testo. */
@@ -2540,10 +2624,11 @@ try {
     posto.append(F.el("div", { classe: "voce-onde", "aria-hidden": "true" }, F.el("i"), F.el("i"), F.orbe("5.5rem")), pezzi.titolo, pezzi.parole, pezzi.nota, pezzi.tasti);
     return pezzi;
   }
-  const annulla = () => F.tasto("Annulla", { click: () => chiudi() });
+  const annulla = () => F.tasto("Annulla", { click: () => chiudi(true) });
   const lasciaStare = () => F.tasto("Lascia stare", { tipo: "nudo largo", click: () => chiudi() });
   const riprova = (tipo) => F.tasto("Riprova", { tipo, click: () => F.parla() });
-  const daTastiera = (tipo) => F.tasto("Usa la tastiera", { tipo, click: () => tastiera("Tocca il microfono sulla tastiera, in basso, e parla.") });
+  const daTastiera = (tipo) => F.tasto("Usa la tastiera", { tipo, click: () => tastiera(COI_TASTI) });
+  const COI_TASTI = "Tocca il microfono sulla tastiera, parla, poi tocca la freccia.";
   /** L'ultima riserva: il tasto a voce sente sempre, ma porta fuori dall'app. Si offre, non ci si va da soli. */
   const daFuori = () => F.tasto("Parla da Comandi Rapidi", { tipo: "nudo largo", href: F.link.parla(), "data-ponte": true });
   /** La tastiera ha il suo microfono: il nostro si spegne, se no se lo contendono. */
@@ -2555,30 +2640,37 @@ try {
     if (p.titolo.textContent !== titolo) p.titolo.textContent = titolo;
     p.nota.textContent = nota; p.tasti.replaceChildren(...tasti);
   }
-  const ascolto = (a) => {
+  const ascolto = (a, quanto = SORDO) => {
     clearTimeout(a.guardia);
     mostra("ascolto", "Ti ascolto", a.daSola ? "" : "Parla come al telefono. Quando hai finito, mando io.");
-    a.guardia = setTimeout(() => sordo(a), SORDO);
+    a.guardia = a.prima ? setTimeout(() => { a.prima = false; if (ora === a) nonSentito(a); }, PENSA) : setTimeout(() => sordo(a), quanto);
   };
   function apri(a) {
-    ora = a; F.stato.ascolta = true;
+    ora = a; a.nato = Date.now(); F.stato.ascolta = true;
     pannello().parole.textContent = "";
     posto.hidden = false; document.body.classList.add("ascolta");
   }
-  /** Via il pannello, subito. L'orecchio invece si spegne per conto suo: tagliarlo può renderlo sordo. */
-  function chiudi() {
+  /**
+   * Via il pannello, subito. L'orecchio invece si spegne per conto suo: tagliarlo può renderlo sordo.
+   * Quello che ha detto si butta solo se lo butta lui. Se l'ha interrotto una telefonata, o un'altra
+   * schermata, resta nella chat: a metà non si manda, ma nemmeno si perde.
+   */
+  function chiudi(butta = false) {
     if (!ora) return;
     const a = ora; ora = null;
-    clearTimeout(a.guardia); clearTimeout(a.pausa);
+    clearTimeout(a.guardia); clearTimeout(a.pausa); clearTimeout(a.lasciato);
     F.stato.ascolta = false; posto.hidden = true; document.body.classList.remove("ascolta");
+    // La barra torna proprio sotto il suo dito: con un doppio tocco su «Manda» finirebbe in un'altra schermata.
+    document.body.classList.add("appena"); setTimeout(() => document.body.classList.remove("appena"), 600);
     if (acceso === a) a.lasciato = setTimeout(() => spegni(a), LASCIATO);
+    if (a.testo && !a.mandato && !butta) { a.mandato = true; F.chat.interrotto(F.maiuscola(a.testo)); }
   }
 
   // ---------------------------------------------------------------- l'orecchio
   function spegni(a) {
     clearTimeout(a.lasciato);
     if (acceso !== a) return;
-    acceso = null; spento = performance.now();
+    acceso = null; spento = Date.now();
     try { a.orecchio.abort(); } catch { /* era già spento */ }
   }
   /** Aspetta che quello di prima si spenga da solo. Se non lo fa, lo taglia. */
@@ -2599,42 +2691,101 @@ try {
     try { v.start(); } catch { via(); }
   }
 
+  const CIFRE = ["zero", "uno", "due", "tre", "quattro", "cinque", "sei", "sette", "otto", "nove"];
+  const NUMERO = /^(?:un[oa]?|due|tr[eé]|quattro|cinque|sei|sette|otto|nove|cento?|mille|mila|venti?|(?:tre|quara|cinqua|sessa|setta|otta|nova)nta?|dieci|(?:un|do|tre|quattor|quin|se)dici|dici(?:assette|otto|annove))+$/;
+  /** Le parole, per confrontarle: le prime quattro lettere. I numeri una cifra per volta, perché «tre quattro sette» diventa «347»; e «tremila» può diventare qualunque cifra. */
+  const parole = (x) => (x.toLowerCase().match(/\p{L}+|\d/gu) || []).map((w) => CIFRE.includes(w) ? String(CIFRE.indexOf(w)) : NUMERO.test(w) ? "#" : w.slice(0, 4));
+  const uguali = (x, y) => x === y || (x === "#" && /^\d$/.test(y));
+  /**
+   * Dopo una pausa qualche iPhone ricomincia a scrivere da capo, e la prima metà della frase sparirebbe: si tiene.
+   * Ha ricominciato se delle parole di prima ne resta meno di metà; se no sta solo correggendo. Le frasi corte e i numeri
+   * li cambia spesso mentre capisce: lì vale solo se in mezzo c'è stata davvero una pausa. E lì «pomodori e», «e basilico»
+   * hanno una parola in comune senza essere la stessa cosa: se ne è rimasta una sola di due, o meno cifre, ha ricominciato.
+   */
+  function intera(a, testo) {
+    const prima = parole(a.pezzo || ""), adesso = parole(testo), resto = adesso.slice(), numeri = prima.every((x) => /^[\d#]$/.test(x));
+    const restano = prima.filter((x) => { const i = resto.findIndex((y) => uguali(x, y)); return i >= 0 && resto.splice(i, 1); }).length;
+    const altro = numeri ? adesso.length < prima.length || prima.slice(0, 2).some((x, i) => !uguali(x, adesso[i] ?? "")) : restano < prima.length / 2 || (prima.length === 2 && adesso.length === 1);
+    if (prima.length > 0 && altro && (performance.now() - a.udito > 600 || (prima.length > 3 && !numeri))) a.tenuto = `${a.tenuto || ""}${a.pezzo} `;
+    if (a.tenuto && parole(a.tenuto).every((x, i) => uguali(x, adesso[i] ?? ""))) a.tenuto = ""; // l'ha ridetta tutta lui
+    a.pezzo = testo; a.udito = performance.now();
+    return (a.tenuto || "") + testo;
+  }
+
   function ascolta(a) {
     if (ora !== a) return; // nel frattempo ha annullato
     const r = a.orecchio = new Orecchio();
-    a.errore = ""; a.riposato = riposato();
+    a.errore = ""; a.riposato = riposato(); a.prima = maiAcceso && !voti.sorde;
     r.lang = "it-IT"; r.continuous = false; r.interimResults = true; r.maxAlternatives = 1;
-    r.onaudiostart = () => { usato = true; a.aperto = true; a.da = performance.now(); if (ora === a) ascolto(a); };
-    const sente = () => { vota(a, true); vane = 0; if (voti.sorde) impara({ sorde: 0 }); clearTimeout(a.guardia); };
-    r.onspeechstart = () => { sente(); if (ora === a && !a.testo) { posto.dataset.stato = "sente"; a.guardia = setTimeout(() => finito(a), VUOTO); } };
+    r.onaudiostart = () => {
+      usato = true; maiAcceso = false; a.aperto = true; a.piantato = false; a.da = performance.now(); if (ora === a) ascolto(a);
+      try { sessionStorage.setItem("ascoltato", "1"); } catch { /* pazienza */ }
+    };
+    const sente = () => {
+      vota(a, true); vane = 0; clearTimeout(a.guardia);
+      if (!a.sentito) { a.sentito = true; impara({ sorde: 0, sentite: voti.sentite + 1 }); }
+    };
+    r.onspeechstart = () => { sente(); if (ora === a && !a.testo && !a.zitto && !a.sordo) { posto.dataset.stato = "sente"; a.guardia = setTimeout(() => finito(a), VUOTO); } };
     r.onresult = (e) => {
-      const detti = Array.from(e.results), testo = detti.map((x) => x[0]?.transcript ?? "").join(" ").replace(/\s+/g, " ").trim();
-      if (testo === "" || a.mandato) return;
+      const detti = Array.from(e.results), pezzo = detti.map((x) => x[0]?.transcript ?? "").join(" ").replace(/\s+/g, " ").trim();
+      if (pezzo === "" || a.mandato) return;
       sente();
-      const nuovo = testo !== a.testo; a.testo = testo;
+      if (a.zitto) { a.sordo = true; return; } // il pannello diceva di non ascoltare: parlava con qualcun altro, e questo orecchio non si riprende più
+      const testo = intera(a, pezzo), nuovo = testo !== a.testo; a.testo = testo;
       if (ora !== a) return;
-      if (posto.dataset.stato !== "sente" || !pezzi.parole.textContent) mostra("sente", "Ti ascolto", "", [annulla(), F.tasto("Manda", { tipo: "verde", icona: "manda", click: () => fatto(a) })]);
+      clearTimeout(a.lasciato); // sembrava incantato e invece lo sente: non si taglia più
+      if (posto.dataset.stato !== "sente" || !pezzi.parole.textContent) mostra("sente", "Ti ascolto", "", [annulla(), F.tasto("Manda", { tipo: "verde", icona: "manda", click: () => preme(a) })]);
       pezzi.parole.textContent = F.maiuscola(testo); pezzi.parole.scrollTop = pezzi.parole.scrollHeight;
       const finale = detti.every((x) => x.isFinal);
-      if (nuovo || finale) { clearTimeout(a.pausa); a.pausa = setTimeout(() => fatto(a), finale ? 350 : PAUSA); }
+      if (nuovo || finale) { clearTimeout(a.pausa); a.pausa = setTimeout(() => fatto(a), finale ? 350 : a.preme ? ATTIMO : PAUSA); }
     };
-    r.onerror = (e) => { a.errore = e.error || "guasto"; };
-    r.onend = () => { clearTimeout(a.lasciato); if (acceso === a) { acceso = null; spento = performance.now(); } a.finito?.(); if (ora === a && !a.sordo) finito(a); };
+    let andato = false;
+    const basta = () => {
+      if (andato) return;
+      andato = true; clearTimeout(a.lasciato);
+      if (acceso === a) { acceso = null; spento = Date.now(); }
+      a.finito?.(); if (ora === a && !a.sordo) finito(a);
+    };
+    r.onend = basta;
+    r.onerror = (e) => {
+      a.errore = a.errore || e.error || "guasto"; // conta il primo: dopo «audio-capture» arriva anche «aborted»
+      // Senza permesso, o col microfono occupato, l'iPhone manda l'errore e la fine non arriva mai (SpeechRecognitionServer).
+      if (!a.aperto) basta();
+      // È entrata una telefonata mentre parlava.
+      else if (ora === a && a.testo && a.errore === "audio-capture") chiudi();
+    };
     acceso = a;
     // La prima volta ci mette due o tre secondi, e può chiedere il permesso: lo richiede ogni volta che si riapre l'app.
     if (!usato) mostra("attimo", "Accendo il microfono…", "Se te lo chiede, tocca «Consenti».");
     // Non si taglia: se il telefono gli sta chiedendo il permesso, il suo «Consenti» deve ancora valere.
-    a.guardia = setTimeout(() => { if (ora === a && !a.aperto) mostra("attimo", "Accendo il microfono…", "Se te lo chiede, tocca «Consenti». Se non succede niente, usa la tastiera.", [annulla(), daTastiera("verde")]); }, PIANTATO);
+    a.guardia = setTimeout(() => {
+      if (ora !== a || a.aperto) return;
+      a.piantato = true;
+      mostra("attimo", "Accendo il microfono…", "Se te lo chiede, tocca «Consenti». Se non succede niente, usa la tastiera.", [annulla(), daTastiera("verde")]);
+    }, PIANTATO);
     try { r.start(); } catch (e) { acceso = null; a.errore = e.name; finito(a); }
   }
 
+  /** Ha toccato «Manda», o ancora «Parla». Le ultime parole il telefono le scrive un attimo dopo che le ha dette: si aspettano. */
+  function preme(a) {
+    if (a.preme) return;
+    a.preme = true; pezzi.titolo.textContent = "Mando…";
+    clearTimeout(a.pausa); a.pausa = setTimeout(() => fatto(a), ATTIMO);
+  }
   /** Ha finito di parlare: quello che ha detto parte. */
   function fatto(a) {
     if (ora !== a || a.mandato) return;
-    a.mandato = true; chiudi(); F.chat.detto(F.maiuscola(a.testo));
+    a.mandato = true; chiudi(); F.chat.detto(F.maiuscola(a.testo), a.nato);
   }
 
   const chiuso = (perche) => mostra("muto", "Non posso ascoltarti", perche, [annulla(), daTastiera("verde")]);
+  const COME_SI_CHIUDE = "scorri su dal fondo dello schermo, fermati, e spingila via";
+  /** Il pannello dice che non ascolta: da qui in poi quello che sente non conta, anche se il microfono è ancora aperto. */
+  function nonSentito(a) {
+    a.zitto = true;
+    if (acceso === a) { clearTimeout(a.lasciato); a.lasciato = setTimeout(() => spegni(a), LASCIATO); }
+    mostra("muto", "Non ti ho sentito", "Tocca «Riprova», e parla quando vedi «Ti ascolto».", [daTastiera(""), riprova("verde"), lasciaStare()]);
+  }
   /** Si è spento da solo, o sentiva solo rumore: se non c'è testo è lui che non ha parlato. */
   function finito(a) {
     clearTimeout(a.guardia);
@@ -2642,25 +2793,27 @@ try {
     if (a.daSola) { chiudi(); return; } // la domanda gliel'aveva fatta lei: se non risponde non è un guaio
     const perche = a.errore;
     // Quello di prima non si era ancora spento del tutto: un attimo, e si riprova. Una volta sola.
-    if (perche === "aborted" && !a.aperto && !a.ritentato) { a.ritentato = true; setTimeout(() => ascolta(a), 300); return; }
+    if (/^(aborted|audio-capture)$/.test(perche) && !a.aperto && !a.ritentato) { a.ritentato = true; setTimeout(() => ascolta(a), 300); return; }
     if (perche === "service-not-allowed") { chiuso("Sull'iPhone è spenta la dettatura. Si accende da Impostazioni, Generali, Tastiera, «Abilita dettatura»."); return; }
-    if (/not-?allowed/i.test(perche)) { chiuso("Il permesso del microfono non c'è. Chiudi l'app, riaprila, e quando te lo chiede tocca «Consenti»."); return; }
-    if (perche === "audio-capture") { chiuso("Il microfono lo sta usando un'altra app, forse una telefonata."); return; }
+    if (/not-?allowed/i.test(perche)) { chiuso(`Il permesso del microfono non c'è. Chiudi l'app del tutto: ${COME_SI_CHIUDE}. Poi riaprila e tocca «Consenti».`); return; }
+    // Su iOS 27 capita anche senza telefonate, dopo aver cambiato app: passa spegnendo e riaccendendo lo schermo (WebKit 331739).
+    if (perche === "audio-capture") { chiuso("Il microfono è occupato, forse da una telefonata. Se non è così, spegni e riaccendi lo schermo, e riprova."); return; }
     if (perche === "network") { chiuso("Per ascoltarti serve la linea, e adesso non c'è."); return; }
-    mostra("muto", "Non ti ho sentito", "Tocca «Riprova», e parla quando vedi «Ti ascolto».", [daTastiera(""), riprova("verde"), lasciaStare()]);
+    nonSentito(a);
   }
   /** Acceso da un pezzo e non arriva niente, nemmeno la fine: è il difetto. */
   function sordo(a) {
     if (ora !== a) return;
     a.sordo = true;
-    if (a.daSola) { chiudi(); return; }
-    vota(a, false); vane++; impara({ sorde: voti.sorde + 1 });
+    // Finché non si sa se questo telefono sente, può averle risposto a vuoto: si dice. Dopo, se tace è perché non ha niente da dire.
+    if (a.daSola) { if (imparato()) chiudi(); else nonSentito(a); return; }
+    vota(a, false); vane++; impara({ sorde: voti.sorde + 1, mute: voti.mute + 1 });
     if (a.ripete || vane >= TROPPE) {
       a.lasciato = setTimeout(() => spegni(a), LASCIATO); // se parla adesso e lo sente, si va avanti lo stesso
-      mostra("muto", "Il microfono si è incantato", "È un difetto dell'iPhone. Usa quello della tastiera, oppure chiudi l'app e riaprila.", [riprova(""), daTastiera("verde"), daFuori(), lasciaStare()]);
+      mostra("muto", "Il microfono si è incantato", `È un difetto dell'iPhone. Usa quello della tastiera, oppure chiudi l'app del tutto: ${COME_SI_CHIUDE}.`, [riprova(""), daTastiera("verde"), daFuori(), lasciaStare()]);
       return;
     }
-    const b = ora = { testo: "", ripete: true };
+    const b = ora = { testo: "", ripete: true, nato: a.nato };
     mostra("attimo", "Non ti ho sentito", "Ripeti quando vedi «Ti ascolto».");
     dille(b, "Non ti ho sentito. Ripeti.");
   }
@@ -2671,34 +2824,44 @@ try {
 
   /** Il tasto «Parla», ovunque sia. Va chiamata DENTRO il tocco: iPhone la lascia parlare solo se comincia da lì. */
   F.parla = function () {
+    // Il pannello è già aperto e tocca ancora «Parla»: o ha finito, o vuole essere ascoltato. In nessun caso si ricomincia.
+    if (ora && !ora.piantato && posto.dataset.stato !== "muto") {
+      if (ora.testo) preme(ora);
+      else if (ora.daSola) { ora.daSola = false; if (posto.dataset.stato === "ascolto") ascolto(ora); }
+      return;
+    }
     document.activeElement?.blur?.();
     F.zitta();
     if (document.body.dataset.schermo !== "chat") F.vai("chat");
     if (F.stato.inVolo) { F.avviso("Un momento, finisco l'altra."); return; }
-    if (!Orecchio) { tastiera("Tocca il microfono sulla tastiera, in basso, e parla."); return; }
+    if (!Orecchio) { tastiera(COI_TASTI); return; }
     if (vane >= TROPPE && !acceso && riposato()) vane = TROPPE - 1; // un'altra possibilità, una sola
-    if (vane >= TROPPE) { tastiera("Il microfono dell'app si è incantato: tocca quello della tastiera, in basso. Se chiudi l'app e la riapri, torna a posto."); return; }
-    const vecchio = acceso;
-    // Aveva annullato e ci ha ripensato: è ancora aperto, non ha sentito niente e lei non ci ha parlato sopra. Si riprende da lì.
-    if (vecchio && ora !== vecchio && vecchio.aperto && !vecchio.testo && !vecchio.sordo && F.ultimaFrase < vecchio.da) {
-      clearTimeout(vecchio.lasciato); vecchio.daSola = false;
-      apri(vecchio); ascolto(vecchio);
+    if (vane >= TROPPE) { tastiera("Il microfono dell'app si è incantato: tocca quello della tastiera, parla, poi tocca la freccia."); return; }
+    const vecchio = acceso, annullato = ora !== vecchio;
+    // Aveva annullato, o taciuto, e ci riprova: è ancora aperto, non ha sentito niente e lei non ci ha parlato sopra. Si riprende da lì, senza tagliarlo.
+    if (vecchio?.aperto && !vecchio.testo && !vecchio.sordo && F.ultimaFrase < vecchio.da) {
+      clearTimeout(vecchio.lasciato); vecchio.daSola = vecchio.zitto = false;
+      apri(vecchio); ascolto(vecchio, annullato ? RIPRESO : SORDO);
       return;
     }
-    if (ora) chiudi();
+    if (ora) { if (ora.daSola && ora.sordo) vota(ora, false); chiudi(); } // allora le aveva risposto, e non l'ha sentito
     const a = { testo: "" }; apri(a);
     mostra("attimo", "Un attimo…");
     // «Dimmi pure» invita a parlare subito: la prima volta il microfono non è ancora pronto, e l'inizio andrebbe perso.
     const parti = () => { if (ora === a) dille(a, usato ? "Dimmi pure." : "Eccomi."); };
-    if (vecchio?.testo) attendi(2500, parti); else parti(); // se stava ancora finendo di sentire, si spegne da solo in un attimo
+    // Se stava ancora finendo di sentire si spegne da solo. Se sentiva un altro ci mette di più, ma tagliarlo può renderlo sordo. Se non aveva sentito niente era sordo, e da solo non finisce mai.
+    if (vecchio?.testo || (vecchio?.zitto && vecchio.sentito)) attendi(vecchio.zitto ? 5000 : 2500, parti); else parti();
   };
 
-  /** È arrivata la risposta a una cosa detta a voce: la legge, e se finisce con una domanda si rimette in ascolto. */
+  /** Aspetta che lui dica qualcosa: chiude con una domanda, o in fondo c'è un «dimmi quale», un «dimmelo». Se c'è un tasto da toccare no: il pannello lo coprirebbe. */
+  const chiede = (t) => /\?["»”\s]*$/.test(t) || (/\bdimm(?:i|el[oiae]|ene)\b/i.test((t.match(/[^.!?]+[.!?]*\s*/g) || []).slice(-2).join("")) && !/\btast[oi]\b/i.test(t));
+
+  /** È arrivata la risposta a una cosa detta a voce: la legge, e se gli ha chiesto qualcosa si rimette in ascolto. */
   function rispondi(testo, leggi) {
     const volte = F.ritrova("letture", 0);
     if (volte < 2) { F.tieni("letture", volte + 1); F.avviso("Te la leggo. Se non senti niente, togli il silenzioso e alza il volume."); }
-    const domanda = /\?["»”\s]*$/.test(testo.replace(/[*_]+/g, "")) && Orecchio && vane < TROPPE;
-    const libero = () => !ora && !acceso && !F.stato.inVolo && !document.hidden && document.body.dataset.schermo === "chat" && !F.foglioAperto();
+    const domanda = chiede(testo.replace(/[*_]+/g, "")) && Orecchio && vane < TROPPE;
+    const libero = () => !ora && !acceso && !F.stato.inVolo && !document.hidden && document.body.dataset.schermo === "chat" && !F.foglioAperto() && document.activeElement?.id !== "testo";
     attendi(1500, () => {
       if (ora || document.hidden) return; // nel frattempo ha ripreso a parlare lui
       if (!domanda) { if (acceso) spegni(acceso); leggi(); return; }
@@ -2713,8 +2876,11 @@ try {
     });
   }
 
-  document.addEventListener("visibilitychange", () => { if (document.hidden) { chiudi(); if (acceso) spegni(acceso); } });
-  F.voce = { rispondi, chiudi, puo: Boolean(Orecchio) };
+  document.addEventListener("visibilitychange", () => {
+    if (document.hidden) { chiudi(); if (acceso) spegni(acceso); } else vane = Math.min(vane, TROPPE - 1); // è uscito e rientrato: un'altra possibilità
+  });
+  const come = () => `Microfono: sentito ${voti.sentite}, incantato ${voti.mute}`;
+  F.voce = { rispondi, chiudi, come, puo: Boolean(Orecchio) };
 })();
 } catch (e) { console.error("pezzo voce.js", e); }
 
@@ -4939,7 +5105,7 @@ try {
   /** Chiamata con «Ehi Siri» la voce è quella di Siri: se è impostata per stare zitta, la risposta si vede e basta. */
   const voceDiSiri = () => foglio({ titolo: "Con Siri non senti la voce?", corpo: el("div", { classe: "pila" },
     el("p", { classe: "nota-piccola" }, "Se rispondo solo scritto, è Siri che sta zitta. Si cambia dal telefono, una volta sola."),
-    passi(["Apri Impostazioni e tocca ", detto("Siri"), ". Su alcuni telefoni si chiama «Apple Intelligence e Siri»."], ["Tocca ", detto("Risposte"), "."], ["Scegli ", detto("Preferisci risposte parlate"), "."], ["Prova: ", detto("«Ehi Siri, che ore sono?»"), ". Mentre risponde alza il volume coi tasti."]),
+    passi(["Apri le Impostazioni del telefono, l'icona con l'ingranaggio, e tocca ", detto("Siri"), ". Su alcuni si chiama «Apple Intelligence e Siri»."], ["Tocca ", detto("Risposte"), "."], ["Scegli ", detto("Preferisci risposte parlate"), ". Su alcuni telefoni è «Rispondi a voce agli input vocali»."], ["Prova: ", detto("«Ehi Siri, che ore sono?»"), ". Mentre risponde alza il volume coi tasti."]),
     el("p", { classe: "nota-piccola" }, "Era già così? Spegni il telefono e riaccendilo.")) });
 
   /** Lo dice il tasto stesso: la riga in basso coprirebbe il foglio. */
@@ -4979,7 +5145,7 @@ try {
   const AVVISI = {
     accesi: { testo: "Accesi su questo telefono. Ti avviso anche con l'app chiusa." },
     spenti: { testo: "Con gli avvisi ti ricordo le cose anche quando l'app è chiusa.", accendi: true },
-    vietati: { testo: "Il telefono li tiene bloccati. Apri Impostazioni, poi Notifiche, cerca la mia icona e accendi «Consenti notifiche»." },
+    vietati: { testo: "Il telefono li tiene bloccati. Apri le Impostazioni del telefono, l'icona con l'ingranaggio, poi Notifiche: cerca la mia icona e accendi «Consenti notifiche»." },
     casa: { testo: "Gli avvisi arrivano solo se mi apri dall'icona sulla schermata Home.", icona: true },
     no: { testo: "Questo telefono non può ricevere gli avvisi. Se è un iPhone, prova ad aggiornarlo." },
     boh: { testo: "Adesso non riesco a vedere se sono accesi.", riprova: true },
@@ -5113,7 +5279,7 @@ try {
     guarda: [],
     async disegna(corpo) {
       const [nomi, avvisi, mese, copia] = ["io", "lastra", "lastra", "lastra"].map((x) => el("section", { classe: "lastra impostazioni-" + x })), piede = el("p", { classe: "impostazioni-piede" });
-      const riempi = (d) => { nomi.replaceChildren(...lastraNomi(riempi).filter(Boolean)); if (d) piede.replaceChildren(`Versione ${F.VERSIONE}`, el("br"), `Risponde ${modello(d.modello)}`); };
+      const riempi = (d) => { nomi.replaceChildren(...lastraNomi(riempi).filter(Boolean)); if (d) piede.replaceChildren(`Versione ${F.VERSIONE}`, el("br"), `Risponde ${modello(d.modello)}`, el("br"), F.voce.come()); };
       riempi(null); piede.textContent = `Versione ${F.VERSIONE}`;
       avvisi.replaceChildren(el("h2", "Avvisi sul telefono"), el("p", { classe: "nota-piccola" }, "Un momento…"));
       lastraCopia(copia);
@@ -5262,17 +5428,22 @@ try {
   let toccato = 0;
   const scritti = new WeakSet(); // le caselle dove ha scritto lui: le altre possono essere già piene di loro
   addEventListener("input", (e) => scritti.add(e.target), { capture: true, passive: true });
-  for (const cosa of ["pointerdown", "keydown"]) addEventListener(cosa, () => { toccato = Date.now(); }, { capture: true, passive: true });
+  for (const cosa of ["pointerdown", "keydown", "input"]) addEventListener(cosa, () => { toccato = Date.now(); }, { capture: true, passive: true });
 
   /** Ricaricare adesso gli farebbe perdere qualcosa? */
   function occupato() {
     if (F.stato.inVolo || F.stato.ascolta || F.foglioAperto() || inFila > 0 || Date.now() - toccato < 3000 || window.speechSynthesis?.speaking) return true;
+    if (Date.now() - F.stato.sceglie < 300000) return true; // sta scegliendo una foto: qui non tocca niente, ma tornerebbe e non la troverebbe
     if (document.querySelector("#avvisi button")) return true; // c'è ancora «Annulla» da toccare
-    if (document.activeElement?.matches("input, textarea, select, [contenteditable]")) return true;
-    return [...document.querySelectorAll("textarea, input")].some((c) => c.value !== "" && (c.tagName === "TEXTAREA" || scritti.has(c)));
+    // Il cursore dimenticato in una casella non conta: ci resta anche per giorni, e l'app non si aggiornerebbe più.
+    if (Date.now() - toccato < 60000 && document.activeElement?.matches("input, textarea, select, [contenteditable]")) return true;
+    // La riga della chat si ritrova com'era, e una ricerca si rifà: quelle non sono cose da perdere.
+    return [...document.querySelectorAll("textarea, input")].some((c) => c.value !== "" && c.type !== "search" && (c.tagName === "TEXTAREA" ? c.value !== F.ritrova("bozza") : scritti.has(c)));
   }
 
-  let nuova = false;
+  let nuova = false, aspetto = 0;
+  /** Fra un attimo si riguarda, se l'app è davanti e lui non la sta toccando. Solo da dove si riapre uguale: chi legge i tavoli di domenica si ritroverebbe su oggi. */
+  const aspetta = () => { aspetto = aspetto || setInterval(() => { if (!document.hidden && Date.now() - toccato > 15000 && /^(oggi|chat)$/.test(document.body.dataset.schermo)) aggiorna(); }, 5000); };
   /**
    * Se in rete c'è un'app più nuova la prende, ma solo mentre lui non sta facendo
    * niente. L'ora si segna PRIMA di guardare e di ricaricare: se in rete la pagina è
@@ -5283,15 +5454,19 @@ try {
     if (!nuova && (Date.now() - prima >= 600e3 || prima > Date.now())) {
       F.tieni("versione-vista", String(Date.now()));
       try {
-        const r = await fetch("versione.json?t=" + Date.now(), { cache: "no-store" });
+        const r = await fetch("versione.json?t=" + Date.now(), { cache: "no-store", signal: AbortSignal.timeout(8000) });
         const { versione } = r.ok ? await r.json() : {};
         nuova = Boolean(versione) && versione !== F.VERSIONE;
-      } catch { return; }
+      } catch { F.tieni("versione-vista", String(prima)); aspetta(); return; } // la linea non c'era ancora: si riguarda fra poco, non fra dieci minuti
+      if (!nuova) { clearInterval(aspetto); aspetto = 0; }
     }
-    if (nuova && !document.hidden && !occupato()) {
-      F.tieni("versione-vista", String(Date.now()));
-      location.reload();
-    }
+    if (!nuova || document.hidden) return;
+    if (occupato()) { aspetta(); return; } // sta facendo qualcosa: si aspetta che si fermi, senza dirgli niente
+    clearInterval(aspetto); aspetto = 0;
+    F.tieni("versione-vista", String(Date.now()));
+    // Un tocco adesso andrebbe perso a metà. Se poi non si ricarica, l'app deve tornare a rispondere.
+    document.body.inert = true; setTimeout(() => { document.body.inert = false; }, 5000);
+    location.reload();
   }
 
   const davanti = async () => { if (!document.hidden) { await ripara(); aggiorna(); } };
@@ -5524,9 +5699,9 @@ try {
     for (const n of document.querySelectorAll("[data-nome]")) n.textContent = F.stato.nome;
     const t = $("testo"); if (t) t.placeholder = "Scrivi a " + F.stato.nome;
   };
-  F.pallino = function (nome, quanti) {
+  F.pallino = function (nome, quanti, una = "cosa", tante = "cose") {
     const b = document.querySelector(`#barra [data-vai="${nome}"]`); b?.querySelector(".pallino")?.remove();
-    if (b && quanti > 0) b.append(F.el("span", { classe: "pallino", "aria-label": F.plurale(quanti, "cosa", "cose") }, quanti > 99 ? "99" : String(quanti)));
+    if (b && quanti > 0) b.append(F.el("span", { classe: "pallino", "aria-label": F.plurale(quanti, una, tante) }, quanti > 99 ? "99" : String(quanti)));
   };
 
   // ---------------------------------------------------------------- la tastiera
@@ -5574,6 +5749,7 @@ try {
     if (F.ritrova("presentati") === "adesso") F.tieni("presentati", "si");
     history.replaceState({ nome: F.schermi[nome] ? nome : "oggi", parametri: {} }, "", "#" + nome);
     mostra(nome);
+    if (nome !== "chat") F.chat.apertura(); // la chat rilegge già da sola
   };
 
   F.parti = function () {
@@ -5592,7 +5768,7 @@ try {
 
 /* si parte */
 for (const b of document.querySelectorAll("#barra [data-icona]")) b.prepend(F.icona(b.dataset.icona));
-F.VERSIONE = "98de4f26eb";
+F.VERSIONE = "a96d14459a";
 F.parti();
 </script>
 </body>
