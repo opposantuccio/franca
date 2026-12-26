@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-e6mfQkzMnUx/CIk0/ifL4O3pG8KL4ywQopivgJlAYlA='; style-src 'unsafe-inline'; img-src 'self' blob: data:; media-src blob:; connect-src 'self' https://bomohwqeunebsilvghpk.supabase.co; manifest-src 'self'; worker-src 'self'; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-1ltvuurqfY6mZXByEe5R6YYkiaLSoXPtJJ3uKLO+pTE='; style-src 'unsafe-inline'; img-src 'self' blob: data:; media-src blob:; connect-src 'self' https://bomohwqeunebsilvghpk.supabase.co; manifest-src 'self'; worker-src 'self'; base-uri 'none'; form-action 'none'">
 <title>Franca</title>
 <meta name="description" content="L'assistente personale.">
 <meta name="robots" content="noindex, nofollow">
@@ -669,7 +669,8 @@ body.tastiera #ingresso .scatola { gap: .5rem; }
 .oggi-ambra { color: var(--ambra); }
 .oggi-due { display: grid; grid-template-columns: 1fr 1fr; }
 .oggi-due > .tasto { padding-inline: .5rem; }
-.oggi-guai .capo { min-width: 0; }
+.oggi-guai .capo, .oggi-scritto .capo { min-width: 0; }
+#s-oggi .lastra > .nota-piccola + .tasto { margin-top: .75rem; }
 
 /* «Sistemato per te»: una bella notizia, non un avviso */
 .oggi-sistemato { background: linear-gradient(160deg, var(--verde-velo), transparent 70%), var(--lastra); border-color: var(--verde-filo); }
@@ -4713,7 +4714,7 @@ try {
     if (ripeti.length && !vecchi) hoVisto(ripeti);
     if (!cose.length) return null;
     const riga = (x) => F.el("li", F.el("i", F.icona("spunta")), F.el("p", x.cosa && F.el("span", x.cosa), F.el("b", x.risposta)));
-    let mostrate = cose.slice(0, cose.length > 5 ? 4 : 5);
+    let mostrate = cose.slice(0, cose.length > 3 ? 2 : 3); // di più riempirebbero lo schermo, e i tavoli di stasera finirebbero sotto
     const elenco = F.el("ul", mostrate.map(riga));
     const l = F.el("section", { classe: "lastra oggi-sistemato" }, F.el("h2", "Sistemato per te"), elenco,
       cose.length > mostrate.length && F.tasto(`Vedi le altre ${cose.length - mostrate.length}`, { tipo: "nudo basso largo", click: (e) => { elenco.append(...cose.slice(mostrate.length).map(riga)); mostrate = cose; e.currentTarget.remove(); } }),
@@ -4820,7 +4821,7 @@ try {
           incasso && F.lastra(incasso === d.oggi ? "Quanto avete fatto oggi?" : "Manca l'incasso di ieri", F.tasto("Segna l'incasso", { tipo: "verde largo", icona: "euro", click: () => F.fogli.incasso ? F.fogli.incasso({ giorno: incasso }) : F.vai("conti") })),
           d.spesa.quante > 0 && corta({ titolo: `${F.plurale(d.spesa.quante, "cosa", "cose")} da comprare`, sotto: F.maiuscola(d.spesa.prime.join(", ")) + (d.spesa.quante > d.spesa.prime.length ? "…" : ""), click: vai("spesa") }),
           poi && corta({ titolo: "Domani", sotto: poi, click: vai("tavoli", { giorno: F.data.aggiungi(d.oggi, 1) }) }),
-          d.foglio && F.archivio && F.lastra("Ti ho scritto", F.archivio.riga(d.foglio)),
+          d.foglio && F.archivio && F.el("section", { classe: "lastra oggi-scritto" }, F.el("h2", "Ti ho scritto"), F.archivio.riga(d.foglio)),
           parla(), ...tuttoIlResto(d),
         ].filter(Boolean));
       });
@@ -4842,6 +4843,8 @@ try {
   // ---------------------------------------------------------------- la sala
   const semplice = (s) => String(s || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
   const ALLOGGIO = /b\s*&\s*b|bed|affitt|camer|casa vacanz|agrituris|hotel|albergo|residence/i;
+  // Un tabaccaio non ha né tavoli né pranzo e cena; un bar tabacchi sì.
+  const BOTTEGA = /tabacc|negozi|edicola|ricevitor|uffici|magazzin|lavander|autolavagg|distributor/i, CIBO = /\bbar\b|caff|ristor|pizz|tratt|\bpub\b|oster|birr|enotec|panin|gelat|pasticc|cucina/i;
   const ALLERGIA = /allerg|intolleran|celiac|glutine|lattosio|anafila/i;
   const vivo = (r) => r.stato === "" || r.stato === "arrivata";
   const perEsteso = (giorno) => new Intl.DateTimeFormat("it-IT", { timeZone: "UTC", weekday: "long", day: "numeric", month: "long" }).format(new Date(giorno + "T12:00:00Z"));
@@ -4852,8 +4855,9 @@ try {
     semplice, vivo, perEsteso, oraDi, quanti,
     /** L'ora di un impegno del calendario; "" se dura tutto il giorno (il telefono lo scrive da mezzanotte a mezzanotte). */
     oraEvento: (e) => e.ora === "00:00" && /^(23:59|00:00)$/.test(e.fine || "") ? "" : e.ora,
-    /** I locali dove si mangia: le camere non hanno tavoli. */
-    locali(attivita) { const t = (attivita || []).filter((a) => !ALLOGGIO.test(a.tipo + " " + a.nome)); return t.length ? t : attivita || []; },
+    bottega: (tipo) => BOTTEGA.test(tipo) && !CIBO.test(tipo),
+    /** I locali dove si mangia: le camere non hanno tavoli, e il tabaccaio nemmeno. */
+    locali(attivita) { const t = (attivita || []).filter((a) => !ALLOGGIO.test(a.tipo + " " + a.nome) && !F.sala.bottega(a.tipo || a.nome)); return t.length ? t : attivita || []; },
     /** Il tasto resta fermo finché non ha finito: due tocchi non scrivono due volte. */
     unaVolta: (f) => async (e) => { const t = e.currentTarget; if (t.disabled) return; t.disabled = true; try { await f(e); } finally { t.disabled = false; } },
     /** Quanti sono, quanti posti, chi non si sa. `posti` 0 = non si sa. */
@@ -6595,6 +6599,7 @@ try {
   // ================================================================ i tuoi locali
   const GIORNI = ["lunedì", "martedì", "mercoledì", "giovedì", "venerdì", "sabato", "domenica"];
   const dorme = (tipo) => /b\s*&\s*b|bed|affitta|albergo|hotel|camer|stanz|casa vacanz|dimora/i.test(tipo);
+  const bottega = (tipo) => F.sala.bottega(tipo || ""), senzaPasti = (tipo) => dorme(tipo) || bottega(tipo);
   const elenca = (x) => x.length < 2 ? x.join("") : x.slice(0, -1).join(", ") + " e " + x.at(-1);
   /** «12:30 - 15:00» → ["12:30", "15:00"]; null se c'è scritto qualcosa di più, che non va perso. */
   function orario(testo) {
@@ -6607,7 +6612,7 @@ try {
     const w = parole(testo).filter((x) => x !== "e" && x !== "il"), quali = GIORNI.filter((g) => w.includes(semplice(g)));
     return testo.trim() === "mai" ? ["mai"] : quali.length && quali.length === w.length ? quali : null;
   }
-  const manca = (a) => [!a.tipo && "che cos'è", !a.citta && "dove sta", !dorme(a.tipo) && !a.pranzo && "a che ora fate pranzo", !dorme(a.tipo) && !a.cena && "a che ora fate cena", !dorme(a.tipo) && !a.chiusura && "quando siete chiusi", !a.posti && (dorme(a.tipo) ? "quanti posti letto ci sono" : "quanti posti ci sono")].filter(Boolean);
+  const manca = (a) => [!a.tipo && "che cos'è", !a.citta && "dove sta", !senzaPasti(a.tipo) && !a.pranzo && "a che ora fate pranzo", !senzaPasti(a.tipo) && !a.cena && "a che ora fate cena", !dorme(a.tipo) && !a.chiusura && "quando siete chiusi", !a.posti && !bottega(a.tipo) && (dorme(a.tipo) ? "quanti posti letto ci sono" : "quanti posti ci sono")].filter(Boolean);
 
   F.schermi.locali = {
     guarda: [],
@@ -6667,10 +6672,10 @@ try {
 
     const tipoDi = () => { const t = m.pezzi.tipo.leggi(); return t === "altro" ? m.pezzi.tipoAltro.leggi() : t; };
     const vedi = () => {
-      const letto = dorme(tipoDi());
+      const letto = dorme(tipoDi()), senza = senzaPasti(tipoDi());
       m.pezzi.tipoAltro.intero.hidden = m.pezzi.tipo.leggi() !== "altro";
-      for (const s of ["pranzo", "cena"]) { m.pezzi[s + "Da"].intero.parentNode.hidden = letto || m.pezzi[s + "No"].leggi() === "no"; m.pezzi[s + "No"].intero.hidden = letto; }
-      m.pezzi.durataOre.intero.hidden = letto; m.pezzi.posti.intero.querySelector("label").textContent = letto ? "Quanti posti letto" : "Quanti posti";
+      for (const s of ["pranzo", "cena"]) { m.pezzi[s + "Da"].intero.parentNode.hidden = senza || m.pezzi[s + "No"].leggi() === "no"; m.pezzi[s + "No"].intero.hidden = senza; }
+      m.pezzi.durataOre.intero.hidden = senza; m.pezzi.posti.intero.hidden = bottega(tipoDi()); m.pezzi.posti.intero.querySelector("label").textContent = letto ? "Quanti posti letto" : "Quanti posti";
     };
     m.pezzi.tipoAltro.campo.addEventListener("input", vedi); vedi(); segnaGiorni();
 
@@ -6678,7 +6683,7 @@ try {
       const v = m.leggi(); if (!v) return;
       if (altre.some((x) => stesso(x.nome, v.nome))) { storto(m, "nome", "Un locale con questo nome c'è già."); return; }
       const manda = { nome: v.nome, tipo: tipoDi(), citta: v.citta, note: v.note, posti: Math.max(0, Math.round(v.posti ?? 0)) };
-      if (!dorme(manda.tipo)) {
+      if (!senzaPasti(manda.tipo)) {
         manda.durataOre = v.durataOre;
         for (const s of ["pranzo", "cena"]) {
           const da = v[s + "Da"], al = v[s + "A"], era = ore[s] ?? ["", ""];
@@ -8133,7 +8138,7 @@ try {
 
 /* si parte */
 for (const b of document.querySelectorAll("#barra [data-icona]")) b.prepend(F.icona(b.dataset.icona));
-F.VERSIONE = "3a43c18387";
+F.VERSIONE = "a9da1a9dad";
 F.parti();
 </script>
 </body>
